@@ -2,6 +2,7 @@ import type { Request, Response, NextFunction } from 'express';
 import jwt from 'jsonwebtoken';
 import { config } from '../config.ts';
 import { db } from '../database/db.ts';
+import { normalizeHostHeader, resolveAllowedCorsOrigin } from './cors.ts';
 import {
   getSupabaseAdminClient,
   refreshSupabaseSession,
@@ -41,10 +42,6 @@ function parseCookies(cookieHeader?: string): Record<string, string> {
     cookies[key] = val;
   }
   return cookies;
-}
-
-function normalizeHostHeader(raw: string): string {
-  return raw.split(',')[0].trim().toLowerCase().replace(/:(80|443)$/, '');
 }
 
 function isHttpsRequest(req: Request): boolean {
@@ -141,20 +138,12 @@ export function verifySameOriginForCookieAuth(
     return;
   }
 
-  const origin = req.headers.origin;
-  const host = req.headers['x-forwarded-host'] || req.headers.host;
-  if (origin && host) {
-    try {
-      const originHost = normalizeHostHeader(new URL(origin).host);
-      const expectedHost = normalizeHostHeader(String(host));
-      if (originHost !== expectedHost) {
-        if (!req.complete) req.resume();
-        res.status(403).json({ error: 'Cross-origin request rejected.' });
-        return;
-      }
-    } catch {
+  const origin = typeof req.headers.origin === 'string' ? req.headers.origin.trim() : '';
+  if (origin) {
+    const allowedOrigin = resolveAllowedCorsOrigin(origin, req);
+    if (!allowedOrigin) {
       if (!req.complete) req.resume();
-      res.status(403).json({ error: 'Invalid request origin.' });
+      res.status(403).json({ error: 'Cross-origin request rejected.' });
       return;
     }
   }

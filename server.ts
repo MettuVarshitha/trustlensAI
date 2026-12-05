@@ -7,6 +7,7 @@ import { config } from './server/config.ts';
 import { initializeDatabase } from './server/database/db.ts';
 import { seedDemoDataIfNeeded } from './server/database/demoSeeder.ts';
 import { verifySameOriginForCookieAuth } from './server/middleware/auth.ts';
+import { corsMiddleware } from './server/middleware/cors.ts';
 import adminRoutes from './server/routes/adminRoutes.ts';
 import authRoutes from './server/routes/authRoutes.ts';
 import customerRoutes from './server/routes/customerRoutes.ts';
@@ -65,6 +66,7 @@ async function bootstrap() {
 
   const app = express();
   app.set('trust proxy', 1);
+  app.use(corsMiddleware);
   app.use(express.json({ limit: '50mb' }));
   app.use(express.urlencoded({ extended: true, limit: '50mb' }));
 
