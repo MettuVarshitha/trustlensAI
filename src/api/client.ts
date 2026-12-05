@@ -1,20 +1,101 @@
 const TOKEN_STORAGE_KEY = 'trustlens_auth_token';
-const RAW_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim();
+const RAW_API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').trim();
+
+export function sanitizeApiBaseUrl(rawValue: string): string {
+  let candidate = rawValue.trim();
+  if (!candidate) return '';
+
+  // Strip accidental surrounding quotes or backticks pasted into env dashboards
+  candidate = candidate.replace(/^["'`]+|["'`]+$/g, '').trim();
+
+  // Unwrap Markdown link syntax such as [https://example.com](https://example.com)
+  const markdownLinkMatch = candidate.match(/^\[[^\]]*\]\(([^)]+)\)$/);
+  if (markdownLinkMatch) {
+    candidate = markdownLinkMatch[1].trim();
+  }
+
+  // Unwrap Markdown autolink angle brackets such as <https://example.com>
+  const angleLinkMatch = candidate.match(/^<([^>]+)>$/);
+  if (angleLinkMatch) {
+    candidate = angleLinkMatch[1].trim();
+  }
+
+  // Re-strip quotes if any were inside the Markdown wrapper
+  candidate = candidate.replace(/^["'`]+|["'`]+$/g, '').trim();
+  if (!candidate) return '';
+
+  // Guard against duplicated protocols in the same string (e.g. https://host/https://host)
+  const protocolMatches = candidate.match(/https?:\/\//gi);
+  if (protocolMatches && protocolMatches.length > 1) {
+    const firstValidMatch = candidate.match(/https?:\/\/[^\s[\]()<>]+/i);
+    if (firstValidMatch) {
+      const splitIdx = firstValidMatch[0].indexOf('http', 8);
+      candidate =
+        splitIdx > 0 ? firstValidMatch[0].slice(0, splitIdx) : firstValidMatch[0];
+    }
+  }
+
+  if (/[\[\]()<>]/.test(candidate)) {
+    return '';
+  }
+
+  try {
+    const parsed = new URL(candidate);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return '';
+    }
+    if (parsed.username || parsed.password) {
+      return '';
+    }
+    const cleanPathname = /https?:\/\//i.test(parsed.pathname)
+      ? ''
+      : parsed.pathname.replace(/\/+$/, '');
+    const normalized = `${parsed.origin}${cleanPathname}`.replace(/\/+$/, '');
+    if (/[\[\]()\s]/.test(normalized)) {
+      return '';
+    }
+    if ((normalized.match(/https?:\/\//gi) || []).length !== 1) {
+      return '';
+    }
+    return normalized;
+  } catch {
+    return '';
+  }
+}
+
+const RESOLVED_API_BASE_URL = sanitizeApiBaseUrl(RAW_API_BASE_URL);
+
+if (import.meta.env?.DEV) {
+  if (RAW_API_BASE_URL && !RESOLVED_API_BASE_URL) {
+    console.warn(
+      '[TrustLens AI] VITE_API_BASE_URL could not be parsed as a valid http(s) URL; falling back to same-origin /api paths.'
+    );
+  }
+  console.info(
+    `[TrustLens AI] API base URL: ${RESOLVED_API_BASE_URL || '(same-origin relative /api)'}`
+  );
+}
 
 export function getApiBaseUrl(): string {
-  return RAW_API_BASE_URL.replace(/\/+$/, '');
+  return RESOLVED_API_BASE_URL;
 }
 
 export function buildApiUrl(path: string): string {
   const trimmedPath = path.trim();
+  const baseUrl = getApiBaseUrl();
+
   if (!trimmedPath) {
-    return getApiBaseUrl() || '/';
+    return baseUrl || '/';
   }
+
   if (/^https?:\/\//i.test(trimmedPath)) {
+    if (/[\[\]()]/.test(trimmedPath) || (trimmedPath.match(/https?:\/\//gi) || []).length !== 1) {
+      throw new Error('Refusing to construct malformed API URL.');
+    }
     return trimmedPath;
   }
+
   const normalizedPath = `/${trimmedPath.replace(/^\/+/, '')}`;
-  const baseUrl = getApiBaseUrl();
   return baseUrl ? `${baseUrl}${normalizedPath}` : normalizedPath;
 }
 
