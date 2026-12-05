@@ -1,0 +1,445 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlertCircle,
+  Clock,
+  ImagePlus,
+  RefreshCw,
+  ScanSearch,
+  ShieldCheck,
+  UploadCloud,
+  X,
+} from 'lucide-react';
+import { apiGet, authorizedUrl, uploadFormWithProgress } from '../../api/client';
+import {
+  MAX_IMAGES_PER_CLAIM,
+  bufferSelectedFile,
+  buildSafeUploadBatches,
+  optimizeImageForUpload,
+  validateSelectedImageFile,
+} from '../../utils/imageUpload';
+import {
+  AIAssessmentLabel,
+  ClaimStatusLabel,
+  DemoDataTag,
+  ForensicReticle,
+  OpenAIAnalysisPanel,
+  RefundStatusLabel,
+  formatCurrency,
+  formatDateTime,
+} from '../../components/StatusIndicator';
+import type {
+  AdminReviewRecord,
+  ClaimImageWithDetection,
+  ClaimSummary,
+  CombinedAssessment,
+  RefundRecord,
+} from '../../types';
+
+interface ClaimDetailResponse {
+  claim: ClaimSummary;
+  images: ClaimImageWithDetection[];
+  reviews: AdminReviewRecord[];
+  refund: RefundRecord | null;
+}
+
+function toneForAssessment(
+  assessment: CombinedAssessment | null | undefined
+): 'violet' | 'emerald' | 'rose' | 'amber' {
+  if (assessment === 'Likely Genuine') return 'emerald';
+  if (assessment === 'Likely AI-Generated') return 'rose';
+  if (assessment === 'Uncertain – Manual Review Required') return 'amber';
+  return 'violet';
+}
+
+export function CustomerClaimDetailModal({
+  claimId,
+  onClose,
+  onUpdated,
+}: {
+  claimId: number;
+  onClose: () => void;
+  onUpdated: () => void;
+}) {
+  const [data, setData] = useState<ClaimDetailResponse | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [extraFiles, setExtraFiles] = useState<File[]>([]);
+  const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState(0);
+  const [dragActive, setDragActive] = useState(false);
+  const prevStatusRef = useRef<string | null>(null);
+
+  const load = (silent = false) => {
+    if (!silent) setLoading(true);
+    apiGet<ClaimDetailResponse>(`/api/customer/claims/${claimId}`)
+      .then((res) => {
+        const prevStatus = prevStatusRef.current;
+        const nextStatus = res?.claim?.status ?? null;
+        prevStatusRef.current = nextStatus;
+        setData(res);
+        if (prevStatus === 'AI Verification Pending' && nextStatus && nextStatus !== 'AI Verification Pending') {
+          onUpdated();
+        }
+      })
+      .catch((err) => {
+        if (!silent) setError(err instanceof Error ? err.message : 'Failed to load claim.');
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
+  };
+
+  useEffect(() => {
+    prevStatusRef.current = null;
+    load();
+  }, [claimId]);
+
+  useEffect(() => {
+    if (data?.claim?.status !== 'AI Verification Pending') return;
+    const timer = window.setInterval(() => {
+      load(true);
+    }, 3000);
+    return () => window.clearInterval(timer);
+  }, [claimId, data?.claim?.status]);
+
+  const handleAdditionalFilesSelected = async (fileList: FileList | null) => {
+    setError('');
+    const selected = Array.from(fileList || []);
+    if (selected.length === 0) {
+      setExtraFiles([]);
+      return;
+    }
+    if (selected.length > MAX_IMAGES_PER_CLAIM) {
+      setError(`You can upload up to ${MAX_IMAGES_PER_CLAIM} images per submission.`);
+      setExtraFiles([]);
+      return;
+    }
+
+    const buffered: File[] = [];
+    for (const file of selected) {
+      const validationErr = validateSelectedImageFile(file);
+      if (validationErr) {
+        setError(validationErr);
+        setExtraFiles([]);
+        return;
+      }
+      try {
+        buffered.push(await bufferSelectedFile(file));
+      } catch {
+        setError(`Could not read "${file.name}". Please select the file again.`);
+        setExtraFiles([]);
+        return;
+      }
+    }
+    setExtraFiles(buffered);
+  };
+
+  const handleAdditionalEvidence = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (uploading || extraFiles.length === 0) return;
+    setUploading(true);
+    setUploadProgress(5);
+    setError('');
+    const makeIdempotencyKey = () =>
+      typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+        ? crypto.randomUUID()
+        : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    try {
+      const prepared: Array<{ file: File }> = [];
+      for (const f of extraFiles) {
+        prepared.push({ file: await optimizeImageForUpload(f) });
+      }
+      const batches = buildSafeUploadBatches(prepared);
+      const totalBatches = batches.length;
+
+      for (let bIdx = 0; bIdx < totalBatches; bIdx++) {
+        const fd = new FormData();
+        const views: string[] = [];
+        for (const item of batches[bIdx]) {
+          fd.append('images', item.file, item.file.name);
+          views.push('damaged');
+        }
+        fd.append('view_types', JSON.stringify(views));
+        await uploadFormWithProgress(
+          `/api/customer/claims/${claimId}/evidence`,
+          fd,
+          (pct) => setUploadProgress(Math.round((bIdx * 100 + pct) / totalBatches)),
+          { idempotencyKey: makeIdempotencyKey() }
+        );
+      }
+
+      setExtraFiles([]);
+      load();
+      onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to upload additional evidence.');
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#04020B]/82 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+      <div className="tl-card rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl shadow-black/70 border-purple-400/20">
+        {/* Modal Header */}
+        <div className="px-6 py-4 border-b border-purple-400/15 bg-[#100824]/92 flex items-center justify-between gap-4 shrink-0">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300 shrink-0">
+              <ScanSearch className="w-4 h-4" />
+            </div>
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="font-display font-semibold text-base text-slate-50 truncate">
+                  {data ? `Claim ${data.claim.claim_code} — AI Verification Report` : 'Claim Details'}
+                </h2>
+                {data?.claim.is_demo === 1 && <DemoDataTag />}
+              </div>
+              {data && (
+                <p className="text-xs text-slate-400 mt-0.5 truncate">
+                  {data.claim.product_name} · Submitted {formatDateTime(data.claim.created_at)}
+                </p>
+              )}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer shrink-0"
+            aria-label="Close modal"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div className="p-6 overflow-y-auto space-y-6">
+          {loading ? (
+            <div className="h-52 flex flex-col items-center justify-center gap-3 text-sm text-slate-400">
+              <RefreshCw className="w-5 h-5 text-violet-400 animate-spin" />
+              <span>Loading verification report...</span>
+            </div>
+          ) : error && !data ? (
+            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-4 text-sm text-rose-300">
+              {error}
+            </div>
+          ) : data ? (
+            <>
+              {error && (
+                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5 text-xs text-rose-200 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {/* Summary strip */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tl-surface-inset rounded-2xl p-4 text-xs">
+                <div>
+                  <span className="text-slate-400 block mb-1.5">Claim Status</span>
+                  <ClaimStatusLabel status={data.claim.status} />
+                </div>
+                <div>
+                  <span className="text-slate-400 block mb-1.5">Overall AI Assessment</span>
+                  <AIAssessmentLabel
+                    assessment={data.claim.overall_ai_assessment}
+                    isSimulated={data.claim.is_demo === 1}
+                    pending={data.claim.status === 'AI Verification Pending'}
+                  />
+                </div>
+                <div>
+                  <span className="text-slate-400 block mb-1.5">Requested Amount</span>
+                  <span className="font-mono-tabular text-sm font-semibold text-slate-50">
+                    {formatCurrency(data.claim.claim_amount)}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-slate-400 block mb-1.5">Refund Status</span>
+                  {data.refund ? (
+                    <RefundStatusLabel status={data.refund.refund_status} />
+                  ) : (
+                    <span className="text-slate-400">Not initiated</span>
+                  )}
+                </div>
+              </div>
+
+              {/* Additional evidence prompt if requested */}
+              {data.claim.status === 'Additional Evidence Requested' && (
+                <form
+                  onSubmit={handleAdditionalEvidence}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    setDragActive(true);
+                  }}
+                  onDragLeave={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                  }}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    setDragActive(false);
+                    if (e.dataTransfer?.files?.length) {
+                      void handleAdditionalFilesSelected(e.dataTransfer.files);
+                    }
+                  }}
+                  className={`rounded-2xl border p-5 space-y-3.5 transition-colors ${
+                    dragActive
+                      ? 'bg-violet-500/12 border-violet-400'
+                      : 'bg-amber-500/[0.06] border-amber-500/30'
+                  }`}
+                >
+                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
+                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                    <span>Administrator Requested Additional Evidence</span>
+                  </div>
+                  <p className="text-xs text-slate-300 leading-relaxed">
+                    {data.reviews[0]?.remarks || 'Please upload clearer photographs of the product damage.'}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-3">
+                    <label className="tl-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer">
+                      <ImagePlus className="w-4 h-4 text-violet-300" />
+                      <span>
+                        {extraFiles.length > 0
+                          ? `${extraFiles.length} file(s) selected`
+                          : 'Choose or Drop Additional Photos'}
+                      </span>
+                      <input
+                        type="file"
+                        multiple
+                        accept=".jpg,.jpeg,.png,.webp,image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        onChange={(e) => handleAdditionalFilesSelected(e.target.files)}
+                      />
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={extraFiles.length === 0 || uploading}
+                      className="tl-btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50 cursor-pointer"
+                    >
+                      {uploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
+                      <span>{uploading ? `Uploading ${uploadProgress}%` : 'Submit Evidence'}</span>
+                    </button>
+                  </div>
+                </form>
+              )}
+
+              {/* Per-image AI verification report */}
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="font-display font-semibold text-sm text-slate-100">
+                    Uploaded Images & AI Vision Analysis ({data.images.length})
+                  </h3>
+                  {data.claim.status === 'AI Verification Pending' && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-violet-300 font-medium">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Auto-refreshing live status</span>
+                    </span>
+                  )}
+                </div>
+
+                {data.images.map((img) => {
+                  const isScanning =
+                    data.claim.status === 'AI Verification Pending' && !img.openai_analysis;
+                  return (
+                    <div
+                      key={img.id}
+                      className="tl-surface-inset rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
+                    >
+                      <div className="md:col-span-4 space-y-2.5">
+                        <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-purple-400/20 bg-[#080414]">
+                          <img
+                            src={authorizedUrl(`/api/images/${img.id}/file`)}
+                            alt={`${img.view_type} view`}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover"
+                          />
+                          <ForensicReticle
+                            scanning={isScanning}
+                            tone={toneForAssessment(img.combined_assessment)}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-slate-400">
+                          <span className="capitalize font-medium text-slate-200">{img.view_type} view</span>
+                          <span className="font-mono-tabular">{(img.file_size / 1024).toFixed(0)} KB</span>
+                        </div>
+                      </div>
+
+                      <div className="md:col-span-8 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-purple-400/15">
+                          <AIAssessmentLabel
+                            assessment={img.combined_assessment}
+                            isSimulated={data.claim.is_demo === 1}
+                            pending={isScanning}
+                          />
+                          <span className="text-slate-400 font-mono-tabular inline-flex items-center gap-1.5">
+                            <Clock className="w-3 h-3 text-slate-500" />
+                            <span>
+                              {data.claim.status === 'AI Verification Pending' && !img.verified_at
+                                ? 'Analyzing...'
+                                : `Verified: ${formatDateTime(img.verified_at)}`}
+                            </span>
+                          </span>
+                        </div>
+
+                        <OpenAIAnalysisPanel
+                          analysis={img.openai_analysis}
+                          isDemo={data.claim.is_demo === 1}
+                          surface="card"
+                          pending={data.claim.status === 'AI Verification Pending'}
+                        />
+
+                        {img.decision_rule_notes && (
+                          <p className="text-slate-400 leading-relaxed">
+                            <span className="text-slate-200 font-medium">Review Guidance: </span>
+                            {img.decision_rule_notes}
+                          </p>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Admin review history */}
+              <div className="space-y-3">
+                <h3 className="font-display font-semibold text-sm text-slate-100">
+                  Administrator Review History
+                </h3>
+                {data.reviews.length === 0 ? (
+                  <div className="tl-surface-inset rounded-xl p-4 text-xs text-slate-400 flex items-center gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" />
+                    <span>
+                      Awaiting authorized administrator review. AI outputs serve only as supporting evidence.
+                    </span>
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {data.reviews.map((rev) => (
+                      <div
+                        key={rev.id}
+                        className="tl-surface-inset rounded-xl p-4 text-xs space-y-1.5"
+                      >
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-semibold text-slate-100">
+                            Decision: {rev.decision} · Reviewed by {rev.admin_name}
+                          </span>
+                          <span className="font-mono-tabular text-slate-400">
+                            {formatDateTime(rev.reviewed_at)}
+                          </span>
+                        </div>
+                        {rev.reason && (
+                          <div className="text-rose-300">Reason: {rev.reason}</div>
+                        )}
+                        {rev.remarks && (
+                          <div className="text-slate-300 leading-relaxed">Remarks: {rev.remarks}</div>
+                        )}
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </>
+          ) : null}
+        </div>
+      </div>
+    </div>
+  );
+}

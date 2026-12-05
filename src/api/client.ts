@@ -1,0 +1,450 @@
+const TOKEN_STORAGE_KEY = 'trustlens_auth_token';
+
+export function getAuthToken(): string | null {
+  try {
+    return window.localStorage.getItem(TOKEN_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+export function setAuthToken(token: string | null | undefined): void {
+  try {
+    if (token) {
+      window.localStorage.setItem(TOKEN_STORAGE_KEY, token);
+    } else {
+      window.localStorage.removeItem(TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Ignore storage errors in restricted contexts
+  }
+}
+
+export function clearAuthToken(): void {
+  setAuthToken(null);
+}
+
+export function authorizedUrl(url: string): string {
+  const token = getAuthToken();
+  if (!token) return url;
+  const sep = url.includes('?') ? '&' : '?';
+  return `${url}${sep}token=${encodeURIComponent(token)}`;
+}
+
+function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
+  const headers: Record<string, string> = { ...(extra || {}) };
+  const token = getAuthToken();
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
+  }
+  return headers;
+}
+
+const unauthorizedListeners = new Set<() => void>();
+
+export function onUnauthorized(listener: () => void): () => void {
+  unauthorizedListeners.add(listener);
+  return () => {
+    unauthorizedListeners.delete(listener);
+  };
+}
+
+function notifyUnauthorizedIfSessionExpired(url: string): void {
+  // Do not treat invalid credentials on login/password forms as a session-expiry redirect
+  if (/\/api\/auth\/(login|register|password|forgot-password)/.test(url)) {
+    return;
+  }
+  clearAuthToken();
+  for (const listener of unauthorizedListeners) {
+    try {
+      listener();
+    } catch {
+      // Ignore subscriber errors
+    }
+  }
+}
+
+function formatNonJsonResponseError(status: number, rawText: string): string {
+  const trimmed = rawText.trim();
+  const looksLikeHtml = /<(!doctype|html|head|body|title|h1|div|p)\b/i.test(trimmed);
+
+  if (status === 401) {
+    return 'Authentication failed (401). Please sign in again.';
+  }
+  if (status === 403) {
+    return 'Access denied (403). Please verify your email and portal permissions, then try again.';
+  }
+  if (status === 404) {
+    return 'The requested API endpoint was not found (404). Please refresh the page and try again.';
+  }
+  if (status === 429) {
+    return 'Too many requests (429). Please wait a moment and try again.';
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return 'The TrustLens AI server is temporarily restarting or unavailable. Please retry in a moment.';
+  }
+  if (looksLikeHtml) {
+    return status >= 400
+      ? `The server returned an unexpected error page (HTTP ${status}). Please refresh and try again.`
+      : 'The server returned an unexpected HTML page instead of JSON. Please refresh the page and sign in again.';
+  }
+  if (trimmed && trimmed.length <= 280) {
+    return trimmed;
+  }
+  return `Request failed with status ${status}.`;
+}
+
+async function handleResponse<T>(res: Response, requestUrl = ''): Promise<T> {
+  const refreshedToken = res.headers.get('X-TrustLens-Refreshed-Token');
+  if (refreshedToken) {
+    setAuthToken(refreshedToken);
+  }
+
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  if (text) {
+    try {
+      data = JSON.parse(text) as Record<string, unknown>;
+    } catch {
+      if (res.status === 401) {
+        notifyUnauthorizedIfSessionExpired(requestUrl);
+      }
+      throw new Error(formatNonJsonResponseError(res.status, text));
+    }
+  }
+  if (!res.ok) {
+    if (res.status === 401) {
+      notifyUnauthorizedIfSessionExpired(requestUrl);
+    }
+    const errMsg =
+      typeof data.error === 'string' && data.error.trim()
+        ? data.error.trim()
+        : formatNonJsonResponseError(res.status, '');
+    throw new Error(errMsg);
+  }
+  return data as T;
+}
+
+async function safeFetch(
+  url: string,
+  init: RequestInit,
+  allowRetry = false
+): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (err) {
+    if (allowRetry) {
+      await new Promise((r) => window.setTimeout(r, 900));
+      try {
+        return await fetch(url, init);
+      } catch {
+        // Fall through to structured network error below
+      }
+    }
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+      throw new Error('You appear to be offline. Please check your internet connection and try again.');
+    }
+    const detail = err instanceof Error && err.message ? ` (${err.message})` : '';
+    throw new Error(
+      `Could not reach the TrustLens AI server${detail}. The server may be restarting—please retry in a moment.`
+    );
+  }
+}
+
+export async function apiGet<T>(url: string): Promise<T> {
+  const res = await safeFetch(
+    url,
+    {
+      method: 'GET',
+      credentials: 'include',
+      headers: buildAuthHeaders(),
+    },
+    true
+  );
+  return handleResponse<T>(res, url);
+}
+
+export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
+  const res = await safeFetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return handleResponse<T>(res, url);
+}
+
+export async function apiPut<T>(url: string, body?: unknown): Promise<T> {
+  const res = await safeFetch(url, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return handleResponse<T>(res, url);
+}
+
+export async function apiPatch<T>(url: string, body?: unknown): Promise<T> {
+  const res = await safeFetch(url, {
+    method: 'PATCH',
+    credentials: 'include',
+    headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
+    body: body !== undefined ? JSON.stringify(body) : undefined,
+  });
+  return handleResponse<T>(res, url);
+}
+
+export async function apiDelete<T>(url: string): Promise<T> {
+  const res = await safeFetch(url, {
+    method: 'DELETE',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+  return handleResponse<T>(res, url);
+}
+
+function formatUploadHttpError(status: number, responseText: string): string {
+  let parsedError: string | null = null;
+  try {
+    const parsed = responseText ? JSON.parse(responseText) : {};
+    if (typeof parsed.error === 'string' && parsed.error.trim()) {
+      parsedError = parsed.error.trim();
+    }
+  } catch {
+    // Non-JSON error body (e.g., proxy HTML page)
+  }
+
+  if (status === 413) {
+    return (
+      parsedError ||
+      'Upload rejected (413): Request payload exceeded the server or hosting proxy limit. Please try smaller images.'
+    );
+  }
+  if (status === 401) {
+    clearAuthToken();
+    return parsedError || 'Your session has expired (401). Please sign in again and retry your upload.';
+  }
+  if (status === 403) {
+    return (
+      parsedError ||
+      'Access denied (403). Please refresh the page and confirm you are signed in as a customer.'
+    );
+  }
+  if (status === 429) {
+    return (
+      parsedError ||
+      'Rate limit exceeded (429). Please wait a moment and try submitting again.'
+    );
+  }
+  if (status === 502 || status === 503 || status === 504) {
+    return `The server is temporarily unavailable or timed out (${status}). Please wait a moment and try again.`;
+  }
+
+  if (parsedError) {
+    return parsedError;
+  }
+
+  return `Image upload failed with status ${status}. Please try again.`;
+}
+
+async function diagnoseUploadNetworkFailure(): Promise<string> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) {
+    return 'You appear to be offline. Please check your internet connection and try uploading again.';
+  }
+
+  try {
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 5000);
+    const probe = await fetch('/api/health', {
+      method: 'GET',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    window.clearTimeout(timer);
+
+    if (probe.ok) {
+      return 'Upload connection was reset before the server responded. The image payload may have been interrupted by the network or proxy—please try again or use slightly smaller images.';
+    }
+    return `The upload server returned status ${probe.status} during health check. Please wait a moment and try again.`;
+  } catch {
+    return 'Could not reach the TrustLens AI server. The server may be restarting or your network connection was interrupted—please retry in a moment.';
+  }
+}
+
+async function waitForServerHealthBriefly(maxWaitMs = 3500): Promise<boolean> {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    try {
+      const controller = new AbortController();
+      const timer = window.setTimeout(() => controller.abort(), 1500);
+      const probe = await fetch('/api/health', {
+        method: 'GET',
+        cache: 'no-store',
+        signal: controller.signal,
+      });
+      window.clearTimeout(timer);
+      if (probe.ok) return true;
+    } catch {
+      // Server may still be completing a brief restart
+    }
+    await new Promise((r) => window.setTimeout(r, 700));
+  }
+  return false;
+}
+
+export interface UploadOptions {
+  idempotencyKey?: string;
+}
+
+function parseUploadJsonResponse<T>(
+  responseText: string,
+  contentType: string | null
+): T {
+  const trimmed = (responseText || '').trim();
+  if (!trimmed) {
+    throw new Error('Server returned an empty response after upload. Please verify your claim list.');
+  }
+  const ct = (contentType || '').toLowerCase();
+  if (ct.includes('text/html') || /^<!doctype\s+html|^<html[\s>]/i.test(trimmed)) {
+    throw new Error(
+      'Upload endpoint returned an HTML page instead of JSON. Please refresh the page and verify your session.'
+    );
+  }
+  try {
+    return JSON.parse(trimmed) as T;
+  } catch {
+    throw new Error('Server returned an invalid response format after upload.');
+  }
+}
+
+async function uploadFormViaFetchFallback<T>(
+  url: string,
+  formData: FormData,
+  onProgress: (percent: number) => void,
+  options?: UploadOptions
+): Promise<T> {
+  onProgress(20);
+  const extraHeaders: Record<string, string> = {};
+  if (options?.idempotencyKey) {
+    extraHeaders['X-Idempotency-Key'] = options.idempotencyKey;
+  }
+  const res = await fetch(url, {
+    method: 'POST',
+    credentials: 'include',
+    headers: buildAuthHeaders(extraHeaders),
+    body: formData,
+  });
+  const refreshedToken = res.headers.get('X-TrustLens-Refreshed-Token');
+  if (refreshedToken) {
+    setAuthToken(refreshedToken);
+  }
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(formatUploadHttpError(res.status, text));
+  }
+  onProgress(100);
+  return parseUploadJsonResponse<T>(text, res.headers.get('content-type'));
+}
+
+function sendXhrUpload<T>(
+  url: string,
+  formData: FormData,
+  onProgress: (percent: number) => void,
+  options?: UploadOptions
+): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('POST', url);
+    xhr.withCredentials = true;
+    xhr.timeout = 120_000;
+
+    const token = getAuthToken();
+    if (token) {
+      xhr.setRequestHeader('Authorization', `Bearer ${token}`);
+    }
+    if (options?.idempotencyKey) {
+      xhr.setRequestHeader('X-Idempotency-Key', options.idempotencyKey);
+    }
+
+    xhr.upload.onprogress = (evt) => {
+      if (evt.lengthComputable && evt.total > 0) {
+        onProgress(Math.min(99, Math.round((evt.loaded / evt.total) * 100)));
+      }
+    };
+
+    xhr.onload = () => {
+      const refreshedToken = xhr.getResponseHeader('X-TrustLens-Refreshed-Token');
+      if (refreshedToken) {
+        setAuthToken(refreshedToken);
+      }
+
+      if (xhr.status >= 200 && xhr.status < 300) {
+        onProgress(100);
+        try {
+          const parsed = parseUploadJsonResponse<T>(
+            xhr.responseText || '',
+            xhr.getResponseHeader('content-type')
+          );
+          resolve(parsed);
+        } catch (parseErr) {
+          reject(
+            parseErr instanceof Error
+              ? parseErr
+              : new Error('Server returned an invalid response format after upload.')
+          );
+        }
+        return;
+      }
+
+      reject(new Error(formatUploadHttpError(xhr.status, xhr.responseText || '')));
+    };
+
+    xhr.ontimeout = () => {
+      reject(new Error('Image upload timed out after 2 minutes. Please try again on a stable connection.'));
+    };
+
+    xhr.onabort = () => {
+      reject(new Error('Image upload was cancelled before completion.'));
+    };
+
+    xhr.onerror = () => {
+      const err = new Error('XHR_NETWORK_ERROR');
+      err.name = 'XhrNetworkError';
+      reject(err);
+    };
+
+    xhr.send(formData);
+  });
+}
+
+export async function uploadFormWithProgress<T>(
+  url: string,
+  formData: FormData,
+  onProgress: (percent: number) => void,
+  options?: UploadOptions
+): Promise<T> {
+  try {
+    return await sendXhrUpload<T>(url, formData, onProgress, options);
+  } catch (err) {
+    if (err instanceof Error && err.name === 'XhrNetworkError') {
+      // Wait briefly for server readiness in case of a transient restart or keep-alive reset,
+      // then retry once using standard Fetch transport with the same X-Idempotency-Key.
+      await waitForServerHealthBriefly(5000);
+      try {
+        return await uploadFormViaFetchFallback<T>(url, formData, onProgress, options);
+      } catch (fallbackErr) {
+        // Preserve real HTTP/server error messages from fetch fallback (including 401/413/429/500)
+        if (
+          fallbackErr instanceof Error &&
+          fallbackErr.name !== 'TypeError' &&
+          !/failed to fetch|networkerror|load failed/i.test(fallbackErr.message)
+        ) {
+          throw fallbackErr;
+        }
+        const diagnosis = await diagnoseUploadNetworkFailure();
+        throw new Error(diagnosis);
+      }
+    }
+    throw err;
+  }
+}

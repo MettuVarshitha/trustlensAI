@@ -1,0 +1,6 @@
+{
+  "name": "TrustLens AI",
+  "description": "AI-Powered Image Authenticity & E-Commerce Return Verification Platform",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
