@@ -1,4 +1,22 @@
 const TOKEN_STORAGE_KEY = 'trustlens_auth_token';
+const RAW_API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || '').trim();
+
+export function getApiBaseUrl(): string {
+  return RAW_API_BASE_URL.replace(/\/+$/, '');
+}
+
+export function buildApiUrl(path: string): string {
+  const trimmedPath = path.trim();
+  if (!trimmedPath) {
+    return getApiBaseUrl() || '/';
+  }
+  if (/^https?:\/\//i.test(trimmedPath)) {
+    return trimmedPath;
+  }
+  const normalizedPath = `/${trimmedPath.replace(/^\/+/, '')}`;
+  const baseUrl = getApiBaseUrl();
+  return baseUrl ? `${baseUrl}${normalizedPath}` : normalizedPath;
+}
 
 export function getAuthToken(): string | null {
   try {
@@ -25,10 +43,11 @@ export function clearAuthToken(): void {
 }
 
 export function authorizedUrl(url: string): string {
+  const resolvedUrl = buildApiUrl(url);
   const token = getAuthToken();
-  if (!token) return url;
-  const sep = url.includes('?') ? '&' : '?';
-  return `${url}${sep}token=${encodeURIComponent(token)}`;
+  if (!token) return resolvedUrl;
+  const sep = resolvedUrl.includes('?') ? '&' : '?';
+  return `${resolvedUrl}${sep}token=${encodeURIComponent(token)}`;
 }
 
 function buildAuthHeaders(extra?: Record<string, string>): Record<string, string> {
@@ -152,8 +171,9 @@ async function safeFetch(
 }
 
 export async function apiGet<T>(url: string): Promise<T> {
+  const targetUrl = buildApiUrl(url);
   const res = await safeFetch(
-    url,
+    targetUrl,
     {
       method: 'GET',
       credentials: 'include',
@@ -161,46 +181,50 @@ export async function apiGet<T>(url: string): Promise<T> {
     },
     true
   );
-  return handleResponse<T>(res, url);
+  return handleResponse<T>(res, targetUrl);
 }
 
 export async function apiPost<T>(url: string, body?: unknown): Promise<T> {
-  const res = await safeFetch(url, {
+  const targetUrl = buildApiUrl(url);
+  const res = await safeFetch(targetUrl, {
     method: 'POST',
     credentials: 'include',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return handleResponse<T>(res, url);
+  return handleResponse<T>(res, targetUrl);
 }
 
 export async function apiPut<T>(url: string, body?: unknown): Promise<T> {
-  const res = await safeFetch(url, {
+  const targetUrl = buildApiUrl(url);
+  const res = await safeFetch(targetUrl, {
     method: 'PUT',
     credentials: 'include',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return handleResponse<T>(res, url);
+  return handleResponse<T>(res, targetUrl);
 }
 
 export async function apiPatch<T>(url: string, body?: unknown): Promise<T> {
-  const res = await safeFetch(url, {
+  const targetUrl = buildApiUrl(url);
+  const res = await safeFetch(targetUrl, {
     method: 'PATCH',
     credentials: 'include',
     headers: buildAuthHeaders({ 'Content-Type': 'application/json' }),
     body: body !== undefined ? JSON.stringify(body) : undefined,
   });
-  return handleResponse<T>(res, url);
+  return handleResponse<T>(res, targetUrl);
 }
 
 export async function apiDelete<T>(url: string): Promise<T> {
-  const res = await safeFetch(url, {
+  const targetUrl = buildApiUrl(url);
+  const res = await safeFetch(targetUrl, {
     method: 'DELETE',
     credentials: 'include',
     headers: buildAuthHeaders(),
   });
-  return handleResponse<T>(res, url);
+  return handleResponse<T>(res, targetUrl);
 }
 
 function formatUploadHttpError(status: number, responseText: string): string {
@@ -255,7 +279,7 @@ async function diagnoseUploadNetworkFailure(): Promise<string> {
   try {
     const controller = new AbortController();
     const timer = window.setTimeout(() => controller.abort(), 5000);
-    const probe = await fetch('/api/health', {
+    const probe = await fetch(buildApiUrl('/api/health'), {
       method: 'GET',
       cache: 'no-store',
       signal: controller.signal,
@@ -277,7 +301,7 @@ async function waitForServerHealthBriefly(maxWaitMs = 3500): Promise<boolean> {
     try {
       const controller = new AbortController();
       const timer = window.setTimeout(() => controller.abort(), 1500);
-      const probe = await fetch('/api/health', {
+      const probe = await fetch(buildApiUrl('/api/health'), {
         method: 'GET',
         cache: 'no-store',
         signal: controller.signal,
@@ -423,15 +447,16 @@ export async function uploadFormWithProgress<T>(
   onProgress: (percent: number) => void,
   options?: UploadOptions
 ): Promise<T> {
+  const targetUrl = buildApiUrl(url);
   try {
-    return await sendXhrUpload<T>(url, formData, onProgress, options);
+    return await sendXhrUpload<T>(targetUrl, formData, onProgress, options);
   } catch (err) {
     if (err instanceof Error && err.name === 'XhrNetworkError') {
       // Wait briefly for server readiness in case of a transient restart or keep-alive reset,
       // then retry once using standard Fetch transport with the same X-Idempotency-Key.
       await waitForServerHealthBriefly(5000);
       try {
-        return await uploadFormViaFetchFallback<T>(url, formData, onProgress, options);
+        return await uploadFormViaFetchFallback<T>(targetUrl, formData, onProgress, options);
       } catch (fallbackErr) {
         // Preserve real HTTP/server error messages from fetch fallback (including 401/413/429/500)
         if (
