@@ -9,11 +9,17 @@ import {
   describeDetectionEngineFromRows,
   parseOpenAIAnalysisFromRow,
   runBatchImageDetection,
+  runImageDetection,
   serializeOpenAIAnalysis,
   summarizeClaimAssessment,
   summarizeQualitativeConfidence,
   type ImageDetectionPayload,
 } from './aiDetectionService.ts';
+import {
+  checkMemoryHeadroom,
+  SOFT_MEMORY_LIMIT_MB,
+  tryReclaimMemory,
+} from './memoryMonitor.ts';
 import {
   derivePaymentRefundDisplayStatus,
   formatConfidenceDisplay,
@@ -1084,34 +1090,34 @@ export async function recoverPendingClaimByIdSupabase(claimId: number): Promise<
     const missingImages = images.filter((img) => !existingImageIds.has(num(img.id)));
 
     if (missingImages.length > 0) {
-      const preparedItems: Array<{ imageId: number; imagePath: string; mimeTypeHint: string }> = [];
+      const rowsToInsert: Array<Record<string, unknown>> = [];
       for (const img of missingImages) {
         const storagePath = String(img.storage_path || '');
-        const buf = await downloadImageFromSupabaseStorage(storagePath);
         const ext = path.extname(String(img.original_filename || '') || storagePath) || '.jpg';
         const tempPath = path.join(os.tmpdir(), `trustlens-recover-${img.id}-${Date.now()}${ext}`);
+        let buf: Buffer | null = await downloadImageFromSupabaseStorage(storagePath);
         if (buf) {
           fs.writeFileSync(tempPath, buf);
+          buf = null;
           tempFiles.push(tempPath);
         }
-        preparedItems.push({
-          imageId: num(img.id),
-          imagePath: tempPath,
-          mimeTypeHint: String(img.mime_type || ''),
-        });
-      }
 
-      const outputs = await runBatchImageDetection(
-        preparedItems.map((item) => ({
-          imagePath: item.imagePath,
-          mimeTypeHint: item.mimeTypeHint,
-        }))
-      );
+        let aiResult: ImageDetectionPayload;
+        try {
+          aiResult = await runImageDetection(tempPath, String(img.mime_type || ''));
+        } finally {
+          if (fs.existsSync(tempPath)) {
+            try {
+              fs.unlinkSync(tempPath);
+            } catch {
+              // ignore
+            }
+          }
+          tryReclaimMemory();
+        }
 
-      const rowsToInsert = preparedItems.map((item, i) => {
-        const aiResult = outputs[i];
-        return {
-          image_id: item.imageId,
+        rowsToInsert.push({
+          image_id: num(img.id),
           claim_id: claimId,
           smaug_available: aiResult.openai.available,
           smaug_prediction: aiResult.openai.assessment_label,
@@ -1126,8 +1132,8 @@ export async function recoverPendingClaimByIdSupabase(claimId: number): Promise<
           decision_rule_notes: aiResult.combined.decision_rule_notes,
           model_status_message: aiResult.combined.model_status_message,
           is_demo: false,
-        };
-      });
+        });
+      }
 
       const { error: insErr } = await admin.from('ai_detection_results').insert(rowsToInsert);
       if (insErr) {
@@ -1214,18 +1220,25 @@ export async function recoverStuckPendingClaimsSupabase(): Promise<void> {
       .eq('status', 'AI Verification Pending')
       .eq('is_demo', false)
       .order('id', { ascending: true })
-      .limit(10);
+      .limit(2);
 
     if (stuckClaims && stuckClaims.length > 0) {
       console.info(
-        `[TrustLens AI] Resuming ${stuckClaims.length} pending AI verification claim(s) after server startup.`
+        `[TrustLens AI] Resuming up to ${stuckClaims.length} pending AI verification claim(s) after server startup.`
       );
       for (const c of stuckClaims) {
+        const headroom = checkMemoryHeadroom(SOFT_MEMORY_LIMIT_MB);
+        if (!headroom.ok) {
+          console.warn(
+            `[TrustLens AI] Deferring startup pending claim recovery (${headroom.snapshot.rssMB} MB RSS >= ${headroom.limitMb} MB soft limit).`
+          );
+          return;
+        }
         await recoverPendingClaimByIdSupabase(num(c.id));
       }
     }
 
-    // Also auto-heal recent non-demo claims that had transient 503/unavailable Vision errors
+    // Also auto-heal up to 2 recent non-demo claims that had transient 503/unavailable Vision errors
     const { data: transientFailedDets } = await admin
       .from('ai_detection_results')
       .select('claim_id')
@@ -1233,13 +1246,20 @@ export async function recoverStuckPendingClaimsSupabase(): Promise<void> {
       .eq('smaug_available', false)
       .in('model_status_message', ['Gemini Vision API Error', 'AI Vision Unavailable'])
       .order('id', { ascending: false })
-      .limit(12);
+      .limit(6);
 
     if (transientFailedDets && transientFailedDets.length > 0) {
       const claimIds = Array.from(
         new Set(transientFailedDets.map((r) => num(r.claim_id)).filter((id) => id > 0))
-      ).slice(0, 3);
+      ).slice(0, 2);
       for (const claimId of claimIds) {
+        const headroom = checkMemoryHeadroom(SOFT_MEMORY_LIMIT_MB);
+        if (!headroom.ok) {
+          console.warn(
+            `[TrustLens AI] Deferring startup auto-heal (${headroom.snapshot.rssMB} MB RSS >= ${headroom.limitMb} MB soft limit).`
+          );
+          return;
+        }
         console.info(
           `[TrustLens AI] Retrying transient Vision API failure on claim #${claimId}...`
         );
@@ -1388,36 +1408,45 @@ export async function createCustomerClaimSupabase(params: {
   try {
     const allowedViews = new Set(['front', 'back', 'side', 'damaged']);
 
-    const uploadResults = await Promise.all(
-      params.files.map(async (file, i) => {
-        const rawView = String(params.viewTypes[i] || 'front').toLowerCase();
-        const viewType = allowedViews.has(rawView) ? rawView : 'front';
-        const storedFilename = path.basename(file.path);
-        const objectPath = `${params.customerId}/${claimId}/${storedFilename}`;
-        const fileBuffer = fs.readFileSync(file.path);
-        const uploadRes = await uploadImageToSupabaseStorage(
-          objectPath,
-          fileBuffer,
-          params.validatedMimeTypes[i],
-          { userAccessToken: params.accessToken }
-        );
-        if (!uploadRes.uploaded || !uploadRes.path) {
-          throw new Error(
-            `Cloud storage upload failed for "${file.originalname}": ${uploadRes.error || 'Unknown error'}`
-          );
-        }
-        return {
-          index: i,
-          file,
-          viewType,
-          storagePath: uploadRes.path,
-          mimeType: params.validatedMimeTypes[i],
-        };
-      })
-    );
+    const uploadResults: Array<{
+      index: number;
+      file: Express.Multer.File;
+      viewType: string;
+      storagePath: string;
+      mimeType: string;
+    }> = [];
 
-    for (const r of uploadResults) {
-      uploadedStoragePaths.push(r.storagePath);
+    // Sequential uploads ensure only 1 image buffer is in memory at a time.
+    for (let i = 0; i < params.files.length; i++) {
+      const file = params.files[i];
+      const rawView = String(params.viewTypes[i] || 'front').toLowerCase();
+      const viewType = allowedViews.has(rawView) ? rawView : 'front';
+      const storedFilename = path.basename(file.path);
+      const objectPath = `${params.customerId}/${claimId}/${storedFilename}`;
+
+      let fileBuffer: Buffer | null = fs.readFileSync(file.path);
+      const uploadRes = await uploadImageToSupabaseStorage(
+        objectPath,
+        fileBuffer,
+        params.validatedMimeTypes[i],
+        { userAccessToken: params.accessToken }
+      );
+      fileBuffer = null;
+
+      if (!uploadRes.uploaded || !uploadRes.path) {
+        throw new Error(
+          `Cloud storage upload failed for "${file.originalname}": ${uploadRes.error || 'Unknown error'}`
+        );
+      }
+
+      uploadedStoragePaths.push(uploadRes.path);
+      uploadResults.push({
+        index: i,
+        file,
+        viewType,
+        storagePath: uploadRes.path,
+        mimeType: params.validatedMimeTypes[i],
+      });
     }
 
     const uploadedImagesSummary: Array<{
@@ -1544,36 +1573,45 @@ export async function addCustomerClaimEvidenceSupabase(params: {
   try {
     const allowedViews = new Set(['front', 'back', 'side', 'damaged']);
 
-    const uploadResults = await Promise.all(
-      params.files.map(async (f, i) => {
-        const rawView = String(params.viewTypes[i] || 'damaged').toLowerCase();
-        const viewType = allowedViews.has(rawView) ? rawView : 'damaged';
-        const storedFilename = path.basename(f.path);
-        const objectPath = `${params.customerId}/${params.claimId}/${storedFilename}`;
+    const uploadResults: Array<{
+      index: number;
+      file: Express.Multer.File;
+      viewType: string;
+      storagePath: string;
+      mimeType: string;
+    }> = [];
 
-        const uploadRes = await uploadImageToSupabaseStorage(
-          objectPath,
-          fs.readFileSync(f.path),
-          params.validatedMimeTypes[i],
-          { userAccessToken: params.accessToken }
+    // Sequential uploads ensure only 1 image buffer is in memory at a time.
+    for (let i = 0; i < params.files.length; i++) {
+      const f = params.files[i];
+      const rawView = String(params.viewTypes[i] || 'damaged').toLowerCase();
+      const viewType = allowedViews.has(rawView) ? rawView : 'damaged';
+      const storedFilename = path.basename(f.path);
+      const objectPath = `${params.customerId}/${params.claimId}/${storedFilename}`;
+
+      let fileBuffer: Buffer | null = fs.readFileSync(f.path);
+      const uploadRes = await uploadImageToSupabaseStorage(
+        objectPath,
+        fileBuffer,
+        params.validatedMimeTypes[i],
+        { userAccessToken: params.accessToken }
+      );
+      fileBuffer = null;
+
+      if (!uploadRes.uploaded || !uploadRes.path) {
+        throw new Error(
+          `Cloud storage upload failed for "${f.originalname}": ${uploadRes.error || 'Unknown error'}`
         );
-        if (!uploadRes.uploaded || !uploadRes.path) {
-          throw new Error(
-            `Cloud storage upload failed for "${f.originalname}": ${uploadRes.error || 'Unknown error'}`
-          );
-        }
-        return {
-          index: i,
-          file: f,
-          viewType,
-          storagePath: uploadRes.path,
-          mimeType: params.validatedMimeTypes[i],
-        };
-      })
-    );
+      }
 
-    for (const r of uploadResults) {
-      uploadedStoragePaths.push(r.storagePath);
+      uploadedStoragePaths.push(uploadRes.path);
+      uploadResults.push({
+        index: i,
+        file: f,
+        viewType,
+        storagePath: uploadRes.path,
+        mimeType: params.validatedMimeTypes[i],
+      });
     }
 
     const detectionRows: Array<Record<string, unknown>> = [];
@@ -2378,29 +2416,35 @@ export async function reverifyAdminClaimSupabase(
   const tempFiles: string[] = [];
 
   try {
-    const preparedItems: Array<{ imageId: number; imagePath: string; mimeTypeHint: string }> = [];
+    const preparedItems: Array<{ imageId: number }> = [];
+    const outputs: ImageDetectionPayload[] = [];
     for (const img of imagesToProcess) {
       const storagePath = String(img.storage_path || '');
-      const buf = await downloadImageFromSupabaseStorage(storagePath);
       const ext = path.extname(String(img.original_filename || '') || storagePath) || '.jpg';
       const tempPath = path.join(os.tmpdir(), `trustlens-reverify-${img.id}-${Date.now()}${ext}`);
+
+      let buf: Buffer | null = await downloadImageFromSupabaseStorage(storagePath);
       if (buf) {
         fs.writeFileSync(tempPath, buf);
+        buf = null;
         tempFiles.push(tempPath);
       }
-      preparedItems.push({
-        imageId: num(img.id),
-        imagePath: tempPath,
-        mimeTypeHint: String(img.mime_type || ''),
-      });
-    }
 
-    const outputs = await runBatchImageDetection(
-      preparedItems.map((item) => ({
-        imagePath: item.imagePath,
-        mimeTypeHint: item.mimeTypeHint,
-      }))
-    );
+      try {
+        const result = await runImageDetection(tempPath, String(img.mime_type || ''));
+        preparedItems.push({ imageId: num(img.id) });
+        outputs.push(result);
+      } finally {
+        if (fs.existsSync(tempPath)) {
+          try {
+            fs.unlinkSync(tempPath);
+          } catch {
+            // ignore
+          }
+        }
+        tryReclaimMemory();
+      }
+    }
 
     for (let i = 0; i < preparedItems.length; i++) {
       const result = outputs[i];

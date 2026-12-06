@@ -2,7 +2,7 @@ import fs from 'fs';
 import path from 'path';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
-import { createServer as createViteServer } from 'vite';
+import sharp from 'sharp';
 import { config } from './server/config.ts';
 import { initializeDatabase } from './server/database/db.ts';
 import { seedDemoDataIfNeeded } from './server/database/demoSeeder.ts';
@@ -23,8 +23,11 @@ import {
   warmupDetectraAssets,
 } from './server/services/detectraAssetService.ts';
 import { recoverStuckPendingClaimsSupabase } from './server/services/supabaseRepository.ts';
+import { logMemoryUsage } from './server/services/memoryMonitor.ts';
 
 async function bootstrap() {
+  sharp.cache(false);
+  sharp.concurrency(1);
   fs.mkdirSync(config.uploadDir, { recursive: true });
   fs.accessSync(config.uploadDir, fs.constants.R_OK | fs.constants.W_OK);
 
@@ -130,6 +133,7 @@ async function bootstrap() {
   });
 
   if (config.nodeEnv !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: 'spa',
@@ -149,11 +153,12 @@ async function bootstrap() {
 
   const server = app.listen(config.port, '0.0.0.0', () => {
     console.log(`TrustLens AI server running at http://localhost:${config.port}`);
+    logMemoryUsage('server:startup');
     warmupDetectraAssets();
     if (config.dataBackend === 'supabase' && supabaseEnv.configured) {
       setTimeout(() => {
         void recoverStuckPendingClaimsSupabase();
-      }, 2000);
+      }, 10_000);
     }
   });
 

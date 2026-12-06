@@ -45,6 +45,7 @@ interface IdempotencyEntry {
   expiresAt: number;
 }
 const IDEMPOTENCY_TTL_MS = 2 * 60 * 1000;
+const MAX_IDEMPOTENCY_ENTRIES = 200;
 const completedIdempotencyCache = new Map<string, IdempotencyEntry>();
 const inflightIdempotencyCache = new Map<string, Promise<IdempotencyEntry>>();
 
@@ -54,6 +55,11 @@ function pruneIdempotencyCache(): void {
     if (entry.expiresAt <= now) {
       completedIdempotencyCache.delete(key);
     }
+  }
+  while (completedIdempotencyCache.size > MAX_IDEMPOTENCY_ENTRIES) {
+    const oldestKey = completedIdempotencyCache.keys().next().value;
+    if (!oldestKey) break;
+    completedIdempotencyCache.delete(oldestKey);
   }
 }
 

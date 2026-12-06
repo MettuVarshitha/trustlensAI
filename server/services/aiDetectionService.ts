@@ -4,6 +4,7 @@ import os from 'os';
 import path from 'path';
 import OpenAI from 'openai';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
+import sharp from 'sharp';
 import { config } from '../config.ts';
 import {
   checkDetectraBackendReady,
@@ -11,6 +12,13 @@ import {
   runDetectraBackendInference,
   type DetectraBackendInferenceResult,
 } from './detectraBackendService.ts';
+import {
+  checkMemoryHeadroom,
+  CRITICAL_MEMORY_LIMIT_MB,
+  enqueueGlobalVerification,
+  logMemoryUsage,
+  tryReclaimMemory,
+} from './memoryMonitor.ts';
 
 export type VisionProviderName = 'detectra' | 'openai' | 'gemini';
 
@@ -152,12 +160,50 @@ const OPENAI_COOLDOWN_MS = 5 * 60 * 1000; // 5 minutes cooldown after temporary 
 const OPENAI_BILLING_COOLDOWN_MS = 24 * 60 * 60 * 1000; // 24 hour cooldown when OpenAI account has no credits
 const OPENAI_COOLDOWN_CACHE_FILE = path.join(os.tmpdir(), 'trustlens-openai-cooldown-v1.json');
 
+const MAX_VISION_FALLBACK_EDGE_PX = 1536;
+const VISION_FALLBACK_JPEG_QUALITY = 82;
+
 let geminiPrimaryCooldownUntil = 0;
 let geminiPrimaryCooldownReason = '';
 let openaiCooldownUntil = 0;
 let openaiCooldownReason = '';
 let openaiCooldownDetail = '';
 let lastOpenAIKeySnapshot = '';
+let cachedOpenAIClient: { key: string; client: OpenAI } | null = null;
+let cachedGeminiClient: { key: string; client: GoogleGenAI } | null = null;
+
+function getSharedOpenAIClient(): OpenAI {
+  const key = getConfiguredOpenAIKey();
+  if (!cachedOpenAIClient || cachedOpenAIClient.key !== key) {
+    cachedOpenAIClient = {
+      key,
+      client: new OpenAI({
+        apiKey: key,
+        timeout: 20_000,
+        maxRetries: 0, // Fail fast on 429/401 so Gemini fallback triggers immediately without hanging
+      }),
+    };
+  }
+  return cachedOpenAIClient.client;
+}
+
+function getSharedGeminiClient(): GoogleGenAI {
+  const key = getConfiguredGeminiKey();
+  if (!cachedGeminiClient || cachedGeminiClient.key !== key) {
+    cachedGeminiClient = {
+      key,
+      client: new GoogleGenAI({
+        apiKey: key,
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      }),
+    };
+  }
+  return cachedGeminiClient.client;
+}
 
 function hashKeyFingerprint(key: string): string {
   if (!key) return '';
@@ -297,52 +343,100 @@ function sanitizeProviderError(err: unknown, fallbackLabel = 'Vision API request
     .replace(/AQ\.[A-Za-z0-9._-]{16,}/g, '[REDACTED_GEMINI_KEY]');
 }
 
-function detectMimeTypeFromBuffer(buffer: Buffer, filePath: string, hint?: string): string | null {
+function detectMimeTypeFromFileHeader(
+  filePath: string,
+  hint?: string
+): { sizeBytes: number; detectedMime: string | null } {
+  const stat = fs.statSync(filePath);
+  const sizeBytes = stat.size;
+  if (sizeBytes === 0) {
+    return { sizeBytes: 0, detectedMime: null };
+  }
+
+  const headerLen = Math.min(sizeBytes, 256);
+  const buffer = Buffer.allocUnsafe(headerLen);
+  const fd = fs.openSync(filePath, 'r');
+  try {
+    fs.readSync(fd, buffer, 0, headerLen, 0);
+  } finally {
+    fs.closeSync(fd);
+  }
+
   // Sniff magic bytes first for security and accuracy
-  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
-    return 'image/jpeg';
+  if (headerLen >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return { sizeBytes, detectedMime: 'image/jpeg' };
   }
   if (
-    buffer.length >= 8 &&
+    headerLen >= 8 &&
     buffer[0] === 0x89 &&
     buffer[1] === 0x50 &&
     buffer[2] === 0x4e &&
     buffer[3] === 0x47
   ) {
-    return 'image/png';
+    return { sizeBytes, detectedMime: 'image/png' };
   }
   if (
-    buffer.length >= 12 &&
+    headerLen >= 12 &&
     buffer.subarray(0, 4).toString('ascii') === 'RIFF' &&
     buffer.subarray(8, 12).toString('ascii') === 'WEBP'
   ) {
-    return 'image/webp';
+    return { sizeBytes, detectedMime: 'image/webp' };
   }
   if (
-    buffer.length >= 6 &&
+    headerLen >= 6 &&
     (buffer.subarray(0, 6).toString('ascii') === 'GIF87a' ||
       buffer.subarray(0, 6).toString('ascii') === 'GIF89a')
   ) {
-    return 'image/gif';
+    return { sizeBytes, detectedMime: 'image/gif' };
   }
 
   // Explicitly reject SVG/XML payloads
-  const headText = buffer.subarray(0, 256).toString('utf8').trimStart().toLowerCase();
+  const headText = buffer.toString('utf8').trimStart().toLowerCase();
   if (headText.startsWith('<svg') || headText.startsWith('<?xml')) {
-    return 'image/svg+xml';
+    return { sizeBytes, detectedMime: 'image/svg+xml' };
   }
 
   if (hint && SUPPORTED_VISION_MIME_TYPES.has(hint.toLowerCase())) {
-    return hint.toLowerCase();
+    return { sizeBytes, detectedMime: hint.toLowerCase() };
   }
 
   const ext = path.extname(filePath).toLowerCase();
-  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg';
-  if (ext === '.png') return 'image/png';
-  if (ext === '.webp') return 'image/webp';
-  if (ext === '.gif') return 'image/gif';
-  if (ext === '.svg') return 'image/svg+xml';
-  return null;
+  if (ext === '.jpg' || ext === '.jpeg') return { sizeBytes, detectedMime: 'image/jpeg' };
+  if (ext === '.png') return { sizeBytes, detectedMime: 'image/png' };
+  if (ext === '.webp') return { sizeBytes, detectedMime: 'image/webp' };
+  if (ext === '.gif') return { sizeBytes, detectedMime: 'image/gif' };
+  if (ext === '.svg') return { sizeBytes, detectedMime: 'image/svg+xml' };
+  return { sizeBytes, detectedMime: null };
+}
+
+async function prepareCompressedVisionFallbackBuffer(
+  imagePath: string,
+  detectedMime: string
+): Promise<{ buffer: Buffer; mimeType: string }> {
+  // Resize and JPEG-compress oversized photos before Base64 encoding to avoid multi-MB strings in memory
+  if (detectedMime !== 'image/gif') {
+    try {
+      const compressed = await sharp(imagePath, {
+        sequentialRead: true,
+        failOn: 'none',
+        limitInputPixels: 40_000_000,
+      })
+        .rotate()
+        .resize(MAX_VISION_FALLBACK_EDGE_PX, MAX_VISION_FALLBACK_EDGE_PX, {
+          fit: 'inside',
+          withoutEnlargement: true,
+          fastShrinkOnLoad: true,
+        })
+        .jpeg({ quality: VISION_FALLBACK_JPEG_QUALITY, mozjpeg: true })
+        .toBuffer();
+      return { buffer: compressed, mimeType: 'image/jpeg' };
+    } catch (err) {
+      console.warn(
+        `[TrustLens AI][Vision Fallback] Sharp compression skipped (${err instanceof Error ? err.message : 'error'}); reading original image.`
+      );
+    }
+  }
+  return { buffer: fs.readFileSync(imagePath), mimeType: detectedMime };
 }
 
 function assessmentCategoryToLabel(category: OpenAIAssessmentCategory): string {
@@ -1008,7 +1102,7 @@ async function runOpenAIVisionCall(
   detectedMime: string
 ): Promise<ImageDetectionPayload> {
   const model = getConfiguredOpenAIModel();
-  const dataUrl = `data:${detectedMime};base64,${buffer.toString('base64')}`;
+  let dataUrl: string | null = `data:${detectedMime};base64,${buffer.toString('base64')}`;
   const startedAt = Date.now();
 
   console.info(
@@ -1016,11 +1110,7 @@ async function runOpenAIVisionCall(
   );
 
   try {
-    const client = new OpenAI({
-      apiKey: getConfiguredOpenAIKey(),
-      timeout: 20_000,
-      maxRetries: 0, // Fail fast on 429/401 so Gemini fallback triggers immediately without hanging
-    });
+    const client = getSharedOpenAIClient();
 
     const messages: OpenAI.Chat.Completions.ChatCompletionMessageParam[] = [
       { role: 'system', content: SYSTEM_VISION_PROMPT },
@@ -1038,6 +1128,7 @@ async function runOpenAIVisionCall(
         ],
       },
     ];
+    dataUrl = null;
 
     let completion: OpenAI.Chat.Completions.ChatCompletion;
     try {
@@ -1205,16 +1296,9 @@ async function runGeminiVisionSingleModel(
 
   let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
   try {
-    const ai = new GoogleGenAI({
-      apiKey: getConfiguredGeminiKey(),
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
+    const ai = getSharedGeminiClient();
 
-    const imagePart = {
+    let imagePart: { inlineData: { mimeType: string; data: string } } | null = {
       inlineData: {
         mimeType: detectedMime,
         data: buffer.toString('base64'),
@@ -1305,6 +1389,7 @@ async function runGeminiVisionSingleModel(
       contents: { parts: [imagePart, textPart] },
       config: configObj,
     });
+    imagePart = null;
 
     const timeoutMs =
       model === getConfiguredGeminiModel() ? GEMINI_PRIMARY_TIMEOUT_MS : GEMINI_FALLBACK_TIMEOUT_MS;
@@ -1640,11 +1725,21 @@ export async function runImageDetection(
   mimeTypeHint?: string,
   options?: DetectionOptions
 ): Promise<ImageDetectionPayload> {
+  return enqueueGlobalVerification(`verify:${path.basename(imagePath || 'image')}`, () =>
+    runImageDetectionCore(imagePath, mimeTypeHint, options)
+  );
+}
+
+async function runImageDetectionCore(
+  imagePath: string,
+  mimeTypeHint?: string,
+  options?: DetectionOptions
+): Promise<ImageDetectionPayload> {
   syncOpenAIKeyCooldownState();
   const openaiConfigured = isOpenAIConfigured();
   const geminiConfigured = isGeminiConfigured();
 
-  // 1. Read & validate local/temp image file
+  // 1. Validate local/temp image file via header inspection (without buffering full file into JS heap)
   if (!imagePath || !fs.existsSync(imagePath)) {
     return buildUnavailablePayload(
       imagePath || '',
@@ -1654,9 +1749,12 @@ export async function runImageDetection(
     );
   }
 
-  let buffer: Buffer;
+  let sizeBytes = 0;
+  let detectedMime: string | null = null;
   try {
-    buffer = fs.readFileSync(imagePath);
+    const headerInfo = detectMimeTypeFromFileHeader(imagePath, mimeTypeHint);
+    sizeBytes = headerInfo.sizeBytes;
+    detectedMime = headerInfo.detectedMime;
   } catch {
     return buildUnavailablePayload(
       imagePath,
@@ -1666,7 +1764,7 @@ export async function runImageDetection(
     );
   }
 
-  if (buffer.length === 0) {
+  if (sizeBytes === 0) {
     return buildUnavailablePayload(
       imagePath,
       'unsupported_format',
@@ -1675,7 +1773,7 @@ export async function runImageDetection(
     );
   }
 
-  if (buffer.length > MAX_VISION_IMAGE_BYTES) {
+  if (sizeBytes > MAX_VISION_IMAGE_BYTES) {
     return buildUnavailablePayload(
       imagePath,
       'unsupported_format',
@@ -1684,7 +1782,6 @@ export async function runImageDetection(
     );
   }
 
-  const detectedMime = detectMimeTypeFromBuffer(buffer, imagePath, mimeTypeHint);
   if (!detectedMime || !SUPPORTED_VISION_MIME_TYPES.has(detectedMime)) {
     return buildUnavailablePayload(
       imagePath,
@@ -1694,11 +1791,12 @@ export async function runImageDetection(
     );
   }
 
-  // 2. PRIMARY DEFAULT ENGINE: Detectra v3 (local ONNX inference)
+  // 2. PRIMARY DEFAULT ENGINE: Detectra v3 (local ONNX inference streamed from disk)
   let detectraFailureNote: string | null = null;
   if (!options?.skipDetectra) {
-    const detRes = await runDetectraBackendInference(buffer);
+    const detRes = await runDetectraBackendInference(imagePath);
     if (detRes.available) {
+      logMemoryUsage(`detectra:done:${path.basename(imagePath)}`);
       return buildDetectraPayload(imagePath, detRes);
     }
     detectraFailureNote = detRes.errorMessage || 'Detectra v3 model unavailable';
@@ -1724,22 +1822,121 @@ export async function runImageDetection(
     );
   }
 
-  const openaiInCooldown = geminiConfigured && Date.now() < openaiCooldownUntil;
-  if (openaiConfigured && !options?.skipOpenAI && !openaiInCooldown) {
-    const openaiResult = await runOpenAIVisionCall(imagePath, buffer, detectedMime);
-    if (openaiResult.openai.available) {
-      openaiResult.openai.fallback_from = openaiResult.openai.fallback_from || fallbackOriginLabel;
-      openaiResult.openai.engine_name = 'OpenAI Vision';
-      if (geminiConfigured) {
+  const headroom = checkMemoryHeadroom(CRITICAL_MEMORY_LIMIT_MB);
+  if (!headroom.ok) {
+    logMemoryUsage('vision-fallback:low-headroom-skip', true);
+    return buildUnavailablePayload(
+      imagePath,
+      'api_error',
+      `Primary engine unavailable and server memory is near its 512 MB limit (${headroom.snapshot.rssMB} MB RSS). Claim was saved safely and routed to manual administrator review.`,
+      'Detection Unavailable',
+      `Skipped Vision fallback due to memory pressure (${headroom.snapshot.rssMB} MB / ${headroom.limitMb} MB).`,
+      'detectra',
+      DETECTRA_BACKEND_MODEL_NAME
+    );
+  }
+
+  let fallbackBuffer: Buffer | null = null;
+  let fallbackMime = detectedMime;
+  try {
+    const prepared = await prepareCompressedVisionFallbackBuffer(imagePath, detectedMime);
+    fallbackBuffer = prepared.buffer;
+    fallbackMime = prepared.mimeType;
+  } catch {
+    return buildUnavailablePayload(
+      imagePath,
+      'api_error',
+      'Unable to prepare uploaded image for secondary Vision API fallback. Claim routed to manual administrator review.',
+      'Image Read Error'
+    );
+  }
+
+  try {
+    const openaiInCooldown = geminiConfigured && Date.now() < openaiCooldownUntil;
+    if (openaiConfigured && !options?.skipOpenAI && !openaiInCooldown) {
+      const openaiResult = await runOpenAIVisionCall(imagePath, fallbackBuffer, fallbackMime);
+      if (openaiResult.openai.available) {
+        openaiResult.openai.fallback_from = openaiResult.openai.fallback_from || fallbackOriginLabel;
+        openaiResult.openai.engine_name = 'OpenAI Vision';
+        if (geminiConfigured) {
+          const geminiResult = await runGeminiVisionCall(
+            imagePath,
+            fallbackBuffer,
+            fallbackMime,
+            fallbackOriginLabel,
+            options?.preferredGeminiModel
+          );
+          return combineIndependentDualVisionResults(imagePath, openaiResult, geminiResult);
+        }
+        return {
+          ...openaiResult,
+          openai: {
+            ...openaiResult.openai,
+            provider_results: {
+              openai: buildProviderComparisonSummary(openaiResult.openai),
+              gemini: null,
+            },
+          },
+        };
+      }
+
+      if (geminiConfigured && openaiResult.openai.status !== 'unsupported_format') {
+        const reasonLabel = `${fallbackOriginLabel} -> OpenAI Vision (${openaiResult.combined.model_status_message})`;
+        if (
+          openaiResult.openai.status === 'rate_limited' ||
+          openaiResult.combined.model_status_message === 'OpenAI Authentication Error'
+        ) {
+          const isBillingExhausted =
+            openaiResult.combined.model_status_message === 'OpenAI Billing Credits Exhausted' ||
+            /credit_balance_exhausted|insufficient_quota|no credits/i.test(
+              openaiResult.openai.error_message || ''
+            );
+          openaiCooldownUntil =
+            Date.now() + (isBillingExhausted ? OPENAI_BILLING_COOLDOWN_MS : OPENAI_COOLDOWN_MS);
+          openaiCooldownReason = reasonLabel;
+          openaiCooldownDetail = openaiResult.combined.model_status_message;
+          persistOpenAICooldownState(getConfiguredOpenAIKey());
+        }
+        console.info(
+          `[TrustLens AI][Fallback] ${reasonLabel}; routing to Gemini Vision (${getConfiguredGeminiModel()}).`
+        );
         const geminiResult = await runGeminiVisionCall(
           imagePath,
-          buffer,
-          detectedMime,
-          fallbackOriginLabel,
-          options?.preferredGeminiModel
+          fallbackBuffer,
+          fallbackMime,
+          reasonLabel
         );
-        return combineIndependentDualVisionResults(imagePath, openaiResult, geminiResult);
+        const comparison = {
+          openai: buildProviderComparisonSummary(openaiResult.openai),
+          gemini: buildProviderComparisonSummary(geminiResult.openai),
+        };
+        if (geminiResult.openai.available) {
+          geminiResult.openai.engine_name = 'Gemini Vision';
+          return {
+            ...geminiResult,
+            openai: {
+              ...geminiResult.openai,
+              provider_results: comparison,
+            },
+          };
+        }
+
+        console.warn(
+          `[TrustLens AI][Detection] Detectra v3, OpenAI (${openaiResult.combined.model_status_message}), and Gemini (${geminiResult.combined.model_status_message}) all unavailable; routing image to manual administrator review.`
+        );
+        const unavailable = buildUnavailablePayload(
+          imagePath,
+          geminiResult.openai.status === 'ready' ? 'api_error' : geminiResult.openai.status,
+          `Detectra v3 failed (${detectraFailureNote || 'unavailable'}) and secondary Vision API fallbacks encountered errors. Claim saved and routed to manual administrator review.`,
+          'Detection Unavailable',
+          `Detectra: ${detectraFailureNote || 'failed'} | OpenAI: ${openaiResult.openai.error_message || openaiResult.openai.explanation} | Gemini: ${geminiResult.openai.error_message || geminiResult.openai.explanation}`,
+          'gemini',
+          getConfiguredGeminiModel()
+        );
+        unavailable.openai.provider_results = comparison;
+        return unavailable;
       }
+
       return {
         ...openaiResult,
         openai: {
@@ -1752,122 +1949,58 @@ export async function runImageDetection(
       };
     }
 
-    if (geminiConfigured && openaiResult.openai.status !== 'unsupported_format') {
-      const reasonLabel = `${fallbackOriginLabel} -> OpenAI Vision (${openaiResult.combined.model_status_message})`;
-      if (
-        openaiResult.openai.status === 'rate_limited' ||
-        openaiResult.combined.model_status_message === 'OpenAI Authentication Error'
-      ) {
-        const isBillingExhausted =
-          openaiResult.combined.model_status_message === 'OpenAI Billing Credits Exhausted' ||
-          /credit_balance_exhausted|insufficient_quota|no credits/i.test(
-            openaiResult.openai.error_message || ''
-          );
-        openaiCooldownUntil =
-          Date.now() + (isBillingExhausted ? OPENAI_BILLING_COOLDOWN_MS : OPENAI_COOLDOWN_MS);
-        openaiCooldownReason = reasonLabel;
-        openaiCooldownDetail = openaiResult.combined.model_status_message;
-        persistOpenAICooldownState(getConfiguredOpenAIKey());
-      }
-      console.info(
-        `[TrustLens AI][Fallback] ${reasonLabel}; routing to Gemini Vision (${getConfiguredGeminiModel()}).`
-      );
+    if (geminiConfigured) {
       const geminiResult = await runGeminiVisionCall(
         imagePath,
-        buffer,
-        detectedMime,
-        reasonLabel
+        fallbackBuffer,
+        fallbackMime,
+        fallbackOriginLabel,
+        options?.preferredGeminiModel
       );
-      const comparison = {
-        openai: buildProviderComparisonSummary(openaiResult.openai),
-        gemini: buildProviderComparisonSummary(geminiResult.openai),
-      };
       if (geminiResult.openai.available) {
         geminiResult.openai.engine_name = 'Gemini Vision';
-        return {
-          ...geminiResult,
-          openai: {
-            ...geminiResult.openai,
-            provider_results: comparison,
-          },
-        };
       }
+      const openaiStatusSummary: ProviderComparisonResult | null = openaiInCooldown
+        ? {
+            provider: 'openai',
+            model: getConfiguredOpenAIModel(),
+            available: false,
+            status: 'rate_limited',
+            image_classification: 'Detection Unavailable',
+            assessment: 'unavailable',
+            ai_signal_level: null,
+            confidence: null,
+            visual_indicators: [],
+            genuine_indicators: [],
+            explanation: `OpenAI Vision paused (${openaiCooldownDetail || 'billing/quota limit reached'}).`,
+            limitations: NON_FORENSIC_LIMITATION_NOTICE,
+            error_message: openaiCooldownDetail || 'OpenAI Billing Credits Exhausted',
+          }
+        : null;
 
-      console.warn(
-        `[TrustLens AI][Detection] Detectra v3, OpenAI (${openaiResult.combined.model_status_message}), and Gemini (${geminiResult.combined.model_status_message}) all unavailable; routing image to manual administrator review.`
-      );
-      const unavailable = buildUnavailablePayload(
-        imagePath,
-        geminiResult.openai.status === 'ready' ? 'api_error' : geminiResult.openai.status,
-        `Detectra v3 failed (${detectraFailureNote || 'unavailable'}) and secondary Vision API fallbacks encountered errors. Claim saved and routed to manual administrator review.`,
-        'Detection Unavailable',
-        `Detectra: ${detectraFailureNote || 'failed'} | OpenAI: ${openaiResult.openai.error_message || openaiResult.openai.explanation} | Gemini: ${geminiResult.openai.error_message || geminiResult.openai.explanation}`,
-        'gemini',
-        getConfiguredGeminiModel()
-      );
-      unavailable.openai.provider_results = comparison;
-      return unavailable;
+      return {
+        ...geminiResult,
+        openai: {
+          ...geminiResult.openai,
+          provider_results: {
+            openai: openaiStatusSummary,
+            gemini: buildProviderComparisonSummary(geminiResult.openai),
+          },
+        },
+      };
     }
 
-    return {
-      ...openaiResult,
-      openai: {
-        ...openaiResult.openai,
-        provider_results: {
-          openai: buildProviderComparisonSummary(openaiResult.openai),
-          gemini: null,
-        },
-      },
-    };
-  }
-
-  if (geminiConfigured) {
-    const geminiResult = await runGeminiVisionCall(
+    return buildUnavailablePayload(
       imagePath,
-      buffer,
-      detectedMime,
-      fallbackOriginLabel,
-      options?.preferredGeminiModel
+      'not_configured',
+      'Detectra v3 and Vision API fallback providers are unavailable. Claim routed to manual administrator review.',
+      'Detection Unavailable'
     );
-    if (geminiResult.openai.available) {
-      geminiResult.openai.engine_name = 'Gemini Vision';
-    }
-    const openaiStatusSummary: ProviderComparisonResult | null = openaiInCooldown
-      ? {
-          provider: 'openai',
-          model: getConfiguredOpenAIModel(),
-          available: false,
-          status: 'rate_limited',
-          image_classification: 'Detection Unavailable',
-          assessment: 'unavailable',
-          ai_signal_level: null,
-          confidence: null,
-          visual_indicators: [],
-          genuine_indicators: [],
-          explanation: `OpenAI Vision paused (${openaiCooldownDetail || 'billing/quota limit reached'}).`,
-          limitations: NON_FORENSIC_LIMITATION_NOTICE,
-          error_message: openaiCooldownDetail || 'OpenAI Billing Credits Exhausted',
-        }
-      : null;
-
-    return {
-      ...geminiResult,
-      openai: {
-        ...geminiResult.openai,
-        provider_results: {
-          openai: openaiStatusSummary,
-          gemini: buildProviderComparisonSummary(geminiResult.openai),
-        },
-      },
-    };
+  } finally {
+    fallbackBuffer = null;
+    tryReclaimMemory();
+    logMemoryUsage(`vision-fallback:done:${path.basename(imagePath)}`);
   }
-
-  return buildUnavailablePayload(
-    imagePath,
-    'not_configured',
-    'Detectra v3 and Vision API fallback providers are unavailable. Claim routed to manual administrator review.',
-    'Detection Unavailable'
-  );
 }
 
 export const openAIVisionProvider: ImageDetectorProvider = {
