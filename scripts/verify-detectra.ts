@@ -1,14 +1,19 @@
 import assert from 'assert';
 import fs from 'fs';
 import path from 'path';
+import sharp from 'sharp';
 import * as ort from 'onnxruntime-web';
 import {
   DETECTRA_CROP_SIZE,
+  DETECTRA_PLATT_BIAS,
+  DETECTRA_PLATT_SCALE,
   DETECTRA_SHORTEST_EDGE,
   IMAGENET_MEAN,
   IMAGENET_STD,
+  calibrateDetectraLogit,
   classifyDetectraScore,
   computeShortestEdgeResizeDimensions,
+  packRgbaCrop384ToDetectraTensor,
   preprocessRgbaToDetectraTensor,
   sigmoid,
 } from '../src/services/detectraPreprocess.ts';
@@ -57,18 +62,21 @@ async function main() {
   assert.ok(Math.abs(prep.data[0] - expectedR) < 1e-4, 'R channel normalization mismatch');
   assert.ok(Math.abs(prep.data[plane] - expectedG) < 1e-4, 'G channel normalization mismatch');
   assert.ok(Math.abs(prep.data[2 * plane] - expectedB) < 1e-4, 'B channel normalization mismatch');
-  console.log('[PASS] Bilinear preprocessing, ImageNet mean/std normalization, and [1,3,384,384] layout verified.');
+  console.log('[PASS] Antialiased cubic preprocessing, ImageNet mean/std normalization, and [1,3,384,384] layout verified.');
 
-  // 3. Verify sigmoid & 3-band advisory classification
+  // 3. Verify sigmoid, Platt calibration, and 3-band advisory classification
   assert.ok(Math.abs(sigmoid(0) - 0.5) < 1e-9);
   assert.ok(sigmoid(10) > 0.9999 && sigmoid(10) <= 1);
   assert.ok(sigmoid(-10) > 0 && sigmoid(-10) < 0.0001);
+  const expectedPlatt0 = sigmoid(DETECTRA_PLATT_SCALE * 0 + DETECTRA_PLATT_BIAS);
+  assert.ok(Math.abs(calibrateDetectraLogit(0) - expectedPlatt0) < 1e-12);
+  assert.ok(Math.abs(calibrateDetectraLogit(0.1) - 0.6499995) < 1e-4);
   assert.strictEqual(classifyDetectraScore(0.12).band, 'low_ai_signal');
   assert.strictEqual(classifyDetectraScore(0.35).band, 'uncertain_manual_review');
   assert.strictEqual(classifyDetectraScore(0.55).band, 'uncertain_manual_review');
   assert.strictEqual(classifyDetectraScore(0.65).band, 'elevated_ai_signal');
   assert.strictEqual(classifyDetectraScore(Number.NaN).band, 'uncertain_manual_review');
-  console.log('[PASS] Sigmoid stability and 3-band advisory thresholds (<0.35 / 0.35-0.65 / >=0.65) verified.');
+  console.log('[PASS] Sigmoid stability, Platt calibration, and 3-band advisory thresholds (<0.35 / 0.35-0.65 / >=0.65) verified.');
 
   // 4. Verify local public/ort/* and public/models/detectra/model.onnx assets + live ONNX inference
   const ortDir = path.resolve(process.cwd(), 'public', 'ort');
@@ -104,11 +112,49 @@ async function main() {
   assert.ok(outTensor && outTensor.data && outTensor.data.length >= 1, 'Empty output tensor');
   const logit = Number(outTensor.data[0]);
   assert.ok(Number.isFinite(logit), `Expected finite logit, got ${logit}`);
-  const score = sigmoid(logit);
-  assert.ok(score > 0 && score < 1, `Expected sigmoid score in (0, 1), got ${score}`);
+  const score = calibrateDetectraLogit(logit);
+  assert.ok(score > 0 && score < 1, `Expected calibrated score in (0, 1), got ${score}`);
+
+  // 5. Verify frontend (preprocessRgbaToDetectraTensor) vs backend (Sharp cubic + packRgbaCrop384ToDetectraTensor) consistency on real workspace image
+  const samplePng = path.resolve(
+    process.cwd(),
+    'public',
+    'assets',
+    'aistudio',
+    'TrustLens_AI_Product_Verification_5a702145.png'
+  );
+  if (fs.existsSync(samplePng)) {
+    const rawDecoded = await sharp(samplePng).rotate().ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+    const fePrep = preprocessRgbaToDetectraTensor(rawDecoded.data, rawDecoded.info.width, rawDecoded.info.height);
+    const dims = computeShortestEdgeResizeDimensions(rawDecoded.info.width, rawDecoded.info.height);
+    const beCrop = await sharp(samplePng)
+      .rotate()
+      .resize(dims.resizedWidth, dims.resizedHeight, { kernel: 'cubic', fastShrinkOnLoad: true })
+      .extract({ left: dims.cropLeft, top: dims.cropTop, width: 384, height: 384 })
+      .ensureAlpha()
+      .raw()
+      .toBuffer();
+    const bePrep = packRgbaCrop384ToDetectraTensor(
+      beCrop,
+      dims.resizedWidth,
+      dims.resizedHeight,
+      dims.cropLeft,
+      dims.cropTop
+    );
+
+    const feOut = await session.run({ [inputName]: new ort.Tensor('float32', fePrep.data, fePrep.dims) });
+    const beOut = await session.run({ [inputName]: new ort.Tensor('float32', bePrep.data, bePrep.dims) });
+    const feScore = calibrateDetectraLogit(Number(feOut[outputName].data[0]));
+    const beScore = calibrateDetectraLogit(Number(beOut[outputName].data[0]));
+    const diff = Math.abs(feScore - beScore);
+    console.log(
+      `[PASS] Frontend/Backend consistency check on sample PNG: frontend=${feScore.toFixed(4)} vs backend=${beScore.toFixed(4)} (diff=${diff.toFixed(4)})`
+    );
+    assert.ok(diff < 0.08, `Frontend vs backend score divergence too large: ${diff}`);
+  }
 
   console.log(
-    `[PASS] Live model.onnx inference succeeded in ${elapsedMs}ms | logit=${logit.toFixed(4)} | sigmoid=${score.toFixed(4)} | band=${classifyDetectraScore(score).label}\n`
+    `[PASS] Live model.onnx inference succeeded in ${elapsedMs}ms | rawLogit=${logit.toFixed(4)} | calibratedScore=${score.toFixed(4)} | band=${classifyDetectraScore(score).label}\n`
   );
 }
 

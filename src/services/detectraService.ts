@@ -4,9 +4,9 @@ import {
   DETECTRA_CROP_SIZE,
   DETECTRA_MIN_DIMENSION,
   DETECTRA_SHORTEST_EDGE,
+  calibrateDetectraLogit,
   classifyDetectraScore,
   preprocessRgbaToDetectraTensor,
-  sigmoid,
   type DetectraAdvisoryBand,
 } from './detectraPreprocess';
 
@@ -41,7 +41,9 @@ export interface DetectraRuntimeState {
 export interface DetectraAnalysisResult {
   imageId: number;
   status: 'completed' | 'uncertain_insufficient_evidence' | 'failed';
+  /** Raw uncalibrated scalar logit output from ONNX `logit` tensor. */
   logit: number | null;
+  /** Platt-calibrated AI signal probability in (0, 1); null when unavailable. */
   score: number | null;
   advisoryBand: DetectraAdvisoryBand;
   advisoryLabel: string;
@@ -752,19 +754,20 @@ async function runSingleImageAnalysis(
       throw new Error('Detectra v3 returned a non-finite logit value.');
     }
 
-    const score = sigmoid(rawValue);
-    if (!Number.isFinite(score)) {
-      throw new Error('Failed to compute sigmoid probability from detector logit.');
+    // Apply Platt calibration exactly once to the raw scalar logit (`rawValue`).
+    const calibratedScore = calibrateDetectraLogit(rawValue);
+    if (!Number.isFinite(calibratedScore)) {
+      throw new Error('Failed to compute Platt-calibrated probability from detector logit.');
     }
 
     const inferenceMs = Math.max(1, Math.round(performance.now() - startedAt));
-    const classified = classifyDetectraScore(score);
+    const classified = classifyDetectraScore(calibratedScore);
 
     const result: DetectraAnalysisResult = {
       imageId,
       status: 'completed',
       logit: rawValue,
-      score,
+      score: calibratedScore,
       advisoryBand: classified.band,
       advisoryLabel: classified.label,
       summary: classified.summary,

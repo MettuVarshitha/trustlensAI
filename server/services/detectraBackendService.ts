@@ -2,10 +2,12 @@ import fs from 'fs';
 import path from 'path';
 import sharp, { type OutputInfo } from 'sharp';
 import {
+  calibrateDetectraLogit,
   classifyDetectraScore,
+  computeShortestEdgeResizeDimensions,
+  DETECTRA_CROP_SIZE,
   DETECTRA_MIN_DIMENSION,
-  preprocessRgbaToDetectraTensor,
-  sigmoid,
+  packRgbaCrop384ToDetectraTensor,
   type DetectraAdvisoryBand,
 } from '../../src/services/detectraPreprocess.ts';
 import { ensureDetectraModelPath } from './detectraAssetService.ts';
@@ -21,14 +23,15 @@ sharp.cache(false);
 sharp.concurrency(1);
 
 export const DETECTRA_BACKEND_MODEL_NAME = 'TensorFold/detectra-v1 (Detectra v3)';
-const MAX_DECODE_EDGE_PX = 2048;
 const MAX_INPUT_PIXELS = 40_000_000;
 const WASM_MIN_HEADROOM_LIMIT_MB = 250;
 
 export interface DetectraBackendInferenceResult {
   available: boolean;
   status: 'completed' | 'uncertain_insufficient_evidence' | 'failed';
+  /** Platt-calibrated AI signal probability in (0, 1); null when unavailable. */
   score: number | null;
+  /** Raw uncalibrated scalar logit output from ONNX `logit` tensor. */
   logit: number | null;
   advisoryBand: DetectraAdvisoryBand | null;
   advisoryLabel: string;
@@ -252,29 +255,33 @@ export async function runDetectraBackendInference(
       };
     }
 
-    // Only downscale oversized (>2048px) photos to cap raw RGBA allocation at ~16 MB;
-    // preserve exact 1:1 native pixels for all images <= 2048px.
-    let pipeline = sharp(input, {
+    const { resizedWidth, resizedHeight, cropLeft, cropTop } =
+      computeShortestEdgeResizeDimensions(effectiveWidth, effectiveHeight);
+
+    // Antialiased Sharp cubic resize (440px shortest edge) + 384x384 center crop directly from
+    // decoded pixels (never recompressing to JPEG), keeping the raw RGBA Buffer at only ~0.56 MB.
+    let decoded: { data: Buffer; info: OutputInfo } | null = await sharp(input, {
       sequentialRead: true,
       failOn: 'none',
       limitInputPixels: MAX_INPUT_PIXELS,
-    }).rotate();
-
-    if (Math.max(effectiveWidth, effectiveHeight) > MAX_DECODE_EDGE_PX) {
-      pipeline = pipeline.resize(MAX_DECODE_EDGE_PX, MAX_DECODE_EDGE_PX, {
-        fit: 'inside',
-        withoutEnlargement: true,
+    })
+      .rotate()
+      .resize(resizedWidth, resizedHeight, {
+        kernel: 'cubic',
         fastShrinkOnLoad: true,
-      });
-    }
-
-    let decoded: { data: Buffer; info: OutputInfo } | null = await pipeline
+      })
+      .extract({
+        left: cropLeft,
+        top: cropTop,
+        width: DETECTRA_CROP_SIZE,
+        height: DETECTRA_CROP_SIZE,
+      })
       .ensureAlpha()
       .raw()
       .toBuffer({ resolveWithObject: true });
 
     const { width, height, channels } = decoded.info;
-    if (!width || !height || channels !== 4) {
+    if (width !== DETECTRA_CROP_SIZE || height !== DETECTRA_CROP_SIZE || channels !== 4) {
       decoded = null;
       return {
         available: false,
@@ -284,16 +291,22 @@ export async function runDetectraBackendInference(
         advisoryBand: null,
         advisoryLabel: 'Detection Unavailable',
         inferenceMs: Date.now() - startedAt,
-        errorMessage: 'Image could not be decoded into 4-channel RGBA pixels.',
+        errorMessage: 'Image could not be decoded into 384×384 4-channel RGBA pixels.',
       };
     }
 
-    let tensorPrep: ReturnType<typeof preprocessRgbaToDetectraTensor> | null =
-      preprocessRgbaToDetectraTensor(decoded.data, width, height);
-    // Immediately release raw RGBA pixel buffer so GC can reclaim it before ONNX runs
+    let tensorPrep: ReturnType<typeof packRgbaCrop384ToDetectraTensor> | null =
+      packRgbaCrop384ToDetectraTensor(
+        decoded.data,
+        resizedWidth,
+        resizedHeight,
+        cropLeft,
+        cropTop
+      );
+    // Immediately release raw 384x384 RGBA pixel buffer before ONNX runs
     decoded = null;
 
-    const output = await enqueueInference(async () => {
+    const rawLogit = await enqueueInference(async () => {
       const session = await getDetectraSession();
       const inputName = session.inputNames[0] || 'pixel_values';
       const outputName = session.outputNames[0] || 'logit';
@@ -306,13 +319,13 @@ export async function runDetectraBackendInference(
         if (!outTensor || !outTensor.data || outTensor.data.length === 0) {
           throw new Error('Detectra v3 ONNX session returned an empty output tensor.');
         }
-        const rawLogit = Number(outTensor.data[0]);
+        const logitVal = Number(outTensor.data[0]);
         for (const t of Object.values(resultMap)) {
           if (typeof t?.dispose === 'function') {
             t.dispose();
           }
         }
-        return rawLogit;
+        return logitVal;
       } finally {
         if (typeof (inputTensor as { dispose?: () => void }).dispose === 'function') {
           (inputTensor as { dispose: () => void }).dispose();
@@ -322,8 +335,9 @@ export async function runDetectraBackendInference(
 
     tryReclaimMemory();
 
-    const score = sigmoid(output);
-    if (!Number.isFinite(score)) {
+    // Apply Platt calibration exactly once to the raw scalar logit output.
+    const calibratedScore = calibrateDetectraLogit(rawLogit);
+    if (!Number.isFinite(calibratedScore)) {
       return {
         available: false,
         status: 'failed',
@@ -337,18 +351,18 @@ export async function runDetectraBackendInference(
       };
     }
 
-    const classified = classifyDetectraScore(score);
+    const classified = classifyDetectraScore(calibratedScore);
     const inferenceMs = Date.now() - startedAt;
 
     console.info(
-      `[TrustLens AI][Detectra v3] Analyzed ${effectiveWidth}x${effectiveHeight} image in ${inferenceMs}ms | score=${score.toFixed(4)} (${classified.band})`
+      `[TrustLens AI][Detectra v3] Analyzed ${effectiveWidth}x${effectiveHeight} image in ${inferenceMs}ms | rawLogit=${rawLogit.toFixed(4)} | calibratedScore=${calibratedScore.toFixed(4)} (${classified.band})`
     );
 
     return {
       available: true,
       status: 'completed',
-      score,
-      logit: output,
+      score: calibratedScore,
+      logit: rawLogit,
       advisoryBand: classified.band,
       advisoryLabel: classified.label,
       inferenceMs,

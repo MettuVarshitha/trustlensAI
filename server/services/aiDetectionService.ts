@@ -473,6 +473,11 @@ function providerDisplayName(provider: VisionProviderName): string {
   return provider === 'gemini' ? 'Gemini Vision' : 'OpenAI Vision';
 }
 
+/**
+ * Maps a backend Detectra inference result into the structured claim detection payload.
+ * Note: `det.score` is already Platt-calibrated (`calibrateDetectraLogit(det.logit)`) and must not
+ * be calibrated a second time here.
+ */
 function buildDetectraPayload(
   imagePath: string,
   det: DetectraBackendInferenceResult
@@ -492,7 +497,6 @@ function buildDetectraPayload(
 
   if (det.status === 'completed' && score !== null) {
     const pctAi = (score * 100).toFixed(1);
-    const pctGenuine = ((1 - score) * 100).toFixed(1);
 
     if (band === 'elevated_ai_signal') {
       assessment = 'ai_generated';
@@ -502,7 +506,7 @@ function buildDetectraPayload(
       confidence = score >= 0.85 ? 'High' : 'Medium';
       confidenceLevel = score >= 0.85 ? 'High' : 'Moderate';
       combinedConfidence = Number(score.toFixed(4));
-      explanation = `Detectra v3 measured an elevated AI-generation signal of ${pctAi}% (logit ${logit?.toFixed(3) ?? 'n/a'}). Image exhibits strong synthetic patterns and should not be accepted as a genuine product photo without manual verification.`;
+      explanation = `Detectra v3 measured an elevated calibrated AI-generation signal of ${pctAi}% (raw logit ${logit?.toFixed(3) ?? 'n/a'}). Image requires human administrator verification and must never automatically reject a customer claim solely from this score.`;
     } else if (band === 'low_ai_signal') {
       assessment = 'photographic';
       combinedAssessment = 'Likely Genuine';
@@ -511,7 +515,7 @@ function buildDetectraPayload(
       confidence = score <= 0.15 ? 'High' : 'Medium';
       confidenceLevel = score <= 0.15 ? 'High' : 'Moderate';
       combinedConfidence = Number((1 - score).toFixed(4));
-      explanation = `Detectra v3 measured a low AI-generation signal of ${pctAi}% (genuine photographic confidence ${pctGenuine}%, logit ${logit?.toFixed(3) ?? 'n/a'}). No synthetic generation threshold exceeded.`;
+      explanation = `Detectra v3 measured a low calibrated AI-generation signal of ${pctAi}% (below 35.0% threshold, raw logit ${logit?.toFixed(3) ?? 'n/a'}). A low neural score is a supporting screening signal only—not proof of authenticity—and claims remain subject to administrator review.`;
     } else {
       assessment = 'inconclusive';
       combinedAssessment = 'Uncertain – Manual Review Required';
@@ -520,7 +524,7 @@ function buildDetectraPayload(
       confidence = 'Low';
       confidenceLevel = 'Low';
       combinedConfidence = Number(Math.max(score, 1 - score).toFixed(4));
-      explanation = `Detectra v3 measured an intermediate AI signal of ${pctAi}% (0.35–0.65 uncertain range, logit ${logit?.toFixed(3) ?? 'n/a'}). Routed to manual administrator review.`;
+      explanation = `Detectra v3 measured an intermediate calibrated AI signal of ${pctAi}% (0.35–0.65 uncertain range, raw logit ${logit?.toFixed(3) ?? 'n/a'}). Routed to manual administrator review.`;
     }
   } else {
     explanation =
@@ -531,12 +535,12 @@ function buildDetectraPayload(
   const observations: string[] = [];
   if (score !== null && logit !== null) {
     observations.push(
-      `[Detectra v3 Neural Score] AI Probability ${(score * 100).toFixed(1)}% · Genuine Confidence ${((1 - score) * 100).toFixed(1)}% · Logit ${logit.toFixed(3)}`
+      `[Detectra v3 Calibrated Score] AI Probability ${(score * 100).toFixed(1)}% · Raw Logit ${logit.toFixed(3)}`
     );
   }
   if (det.imageDimensions) {
     observations.push(
-      `[Image Geometry] Decoded ${det.imageDimensions.width}×${det.imageDimensions.height} px · 384×384 center-crop tensor inference (${det.inferenceMs} ms)`
+      `[Image Geometry] Decoded ${det.imageDimensions.width}×${det.imageDimensions.height} px · 440px cubic resize -> 384×384 center-crop (${det.inferenceMs} ms)`
     );
   }
   if (det.errorMessage) {
@@ -545,7 +549,7 @@ function buildDetectraPayload(
 
   const confidenceDescription =
     score !== null
-      ? `${confidenceLevel} — Detectra v3 calibrated score: ${(score * 100).toFixed(1)}% AI signal (${((1 - score) * 100).toFixed(1)}% genuine confidence).`
+      ? `${confidenceLevel} — Detectra v3 Platt-calibrated AI signal: ${(score * 100).toFixed(1)}% (supporting indicator only; low scores do not prove authenticity).`
       : 'Low — Insufficient image dimensions for reliable neural inference.';
 
   const analysis: OpenAIImageAnalysis = {
@@ -560,11 +564,11 @@ function buildDetectraPayload(
     ai_signal_level: aiSignalLevel,
     visual_indicators:
       band === 'elevated_ai_signal' && score !== null
-        ? [`Detectra v3 neural AI-signal score ${(score * 100).toFixed(1)}% (threshold >= 65.0%)`]
+        ? [`Detectra v3 calibrated AI-signal score ${(score * 100).toFixed(1)}% (threshold >= 65.0%)`]
         : [],
     genuine_indicators:
       band === 'low_ai_signal' && score !== null
-        ? [`Detectra v3 genuine camera signal ${((1 - score) * 100).toFixed(1)}% (AI signal < 35.0%)`]
+        ? [`Detectra v3 calibrated AI signal ${(score * 100).toFixed(1)}% (< 35.0% advisory threshold; not proof of authenticity)`]
         : [],
     confidence,
     detectra_score: score,
@@ -590,11 +594,11 @@ function buildDetectraPayload(
         confidence,
         visual_indicators:
           band === 'elevated_ai_signal' && score !== null
-            ? [`AI Probability ${(score * 100).toFixed(1)}%`]
+            ? [`Calibrated AI Probability ${(score * 100).toFixed(1)}%`]
             : [],
         genuine_indicators:
           band === 'low_ai_signal' && score !== null
-            ? [`Genuine Confidence ${((1 - score) * 100).toFixed(1)}%`]
+            ? [`Low Calibrated AI Signal ${(score * 100).toFixed(1)}% (non-proof screening indicator)`]
             : [],
         explanation,
         limitations: NON_FORENSIC_LIMITATION_NOTICE,
