@@ -11,14 +11,20 @@ import {
 import { requireAuth, requireRole } from '../middleware/auth.ts';
 import {
   checkAIHealth,
-  isGeminiConfigured,
-  isOpenAIConfigured,
+  describeDetectionEngineFromRows,
   parseOpenAIAnalysisFromRow,
   runImageDetection,
   serializeOpenAIAnalysis,
   summarizeClaimAssessment,
   type ImageDetectionPayload,
 } from '../services/aiDetectionService.ts';
+import {
+  buildReportCsvContent,
+  derivePaymentRefundDisplayStatus,
+  formatConfidenceDisplay,
+  generateClaimsReportPdfBuffer,
+  type NormalizedReportRow,
+} from '../services/reportExportService.ts';
 import { migrateSqliteToSupabase } from '../services/migrationService.ts';
 import {
   clearSupabaseDemoData,
@@ -302,7 +308,7 @@ router.get('/dashboard', async (req, res) => {
     params.push(aiFilter);
   }
 
-  const recentSubmissions = db
+  const recentSubmissionsRaw = db
     .prepare(
       `SELECT c.id, c.claim_code, c.product_name, c.product_category, c.claim_amount,
               c.status, c.overall_ai_assessment, c.overall_confidence_score, c.is_demo, c.created_at,
@@ -314,7 +320,17 @@ router.get('/dashboard', async (req, res) => {
        ORDER BY ${sortCol} ${sortOrderSql}
        LIMIT 25`
     )
-    .all(...params);
+    .all(...params) as Array<Record<string, unknown>>;
+
+  const recentSubmissions = recentSubmissionsRaw.map((c) => {
+    const detRows = db
+      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .all(Number(c.id)) as Array<Record<string, unknown>>;
+    return {
+      ...c,
+      detection_engine: describeDetectionEngineFromRows(detRows),
+    };
+  });
 
   res.json({
     demoMode: scope === 1,
@@ -588,16 +604,17 @@ router.post('/claims/:id/reverify', async (req, res) => {
     const absPath = path.resolve(config.uploadDir, path.basename(img.file_path));
     const result = await runImageDetection(absPath, img.mime_type);
     outputs.push(result);
+    const isDetectra = result.openai.provider === 'detectra';
 
     updateStmt.run(
       result.openai.available ? 1 : 0,
       result.openai.assessment_label,
       null,
       serializeOpenAIAnalysis(result.openai),
-      0,
-      null,
-      null,
-      null,
+      isDetectra && result.openai.available ? 1 : 0,
+      isDetectra ? result.openai.assessment_label : null,
+      isDetectra ? result.combined.combined_confidence : null,
+      isDetectra ? result.openai.explanation : null,
       result.combined.combined_assessment,
       result.combined.combined_confidence,
       result.combined.decision_rule_notes,
@@ -615,11 +632,13 @@ router.post('/claims/:id/reverify', async (req, res) => {
 
   const usedProvider = outputs.find((o) => o.openai.available)?.openai.provider;
   const providerLabel =
-    usedProvider === 'gemini'
+    usedProvider === 'detectra'
+      ? 'Detectra v3'
+      : usedProvider === 'gemini'
       ? 'Gemini Vision'
       : usedProvider === 'openai'
       ? 'OpenAI Vision'
-      : 'AI Vision';
+      : 'AI Detection';
   res.json({ summary, message: `Re-verification completed using ${providerLabel}.` });
 });
 
@@ -663,7 +682,7 @@ router.get('/claims', async (req, res) => {
     params.push(aiFilter);
   }
 
-  const claims = db
+  const claimsRaw = db
     .prepare(
       `SELECT c.*, u.full_name as customer_name, u.email as customer_email,
               (SELECT COUNT(*) FROM uploaded_images ui WHERE ui.claim_id = c.id) as image_count,
@@ -676,7 +695,17 @@ router.get('/claims', async (req, res) => {
        WHERE ${clauses.join(' AND ')}
        ORDER BY c.created_at DESC`
     )
-    .all(...params);
+    .all(...params) as Array<Record<string, unknown>>;
+
+  const claims = claimsRaw.map((c) => {
+    const detRows = db
+      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .all(Number(c.id)) as Array<Record<string, unknown>>;
+    return {
+      ...c,
+      detection_engine: describeDetectionEngineFromRows(detRows),
+    };
+  });
 
   res.json({ claims });
 });
@@ -787,7 +816,11 @@ router.post('/claims/:id/review', async (req, res) => {
       res.json(out);
       return;
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to record review.' });
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? ((err as { status: number }).status)
+          : 500;
+      res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to record review.' });
       return;
     }
   }
@@ -803,6 +836,17 @@ router.post('/claims/:id/review', async (req, res) => {
     return;
   }
 
+  const existingRefund = db
+    .prepare('SELECT id, refund_status FROM refunds WHERE claim_id = ?')
+    .get(claimId) as { id: number; refund_status: string } | undefined;
+
+  if (decision === 'Rejected' && existingRefund?.refund_status === 'Completed') {
+    res.status(409).json({
+      error: 'Cannot reject a claim after its refund has already been completed.',
+    });
+    return;
+  }
+
   db.prepare(
     `INSERT INTO admin_reviews (claim_id, admin_id, decision, reason, remarks, is_demo)
      VALUES (?, ?, ?, ?, ?, ?)`
@@ -814,7 +858,6 @@ router.post('/claims/:id/review', async (req, res) => {
   );
 
   if (decision === 'Accepted') {
-    const existingRefund = db.prepare('SELECT id FROM refunds WHERE claim_id = ?').get(claimId);
     if (!existingRefund) {
       const refCode = `${claim.is_demo ? 'DEMO-' : ''}SIM-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       db.prepare(
@@ -832,6 +875,20 @@ router.post('/claims/:id/review', async (req, res) => {
       claim.is_demo
     );
   } else if (decision === 'Rejected') {
+    if (
+      existingRefund &&
+      (existingRefund.refund_status === 'Pending' || existingRefund.refund_status === 'Processing')
+    ) {
+      db.prepare(
+        `UPDATE refunds
+         SET refund_status = 'Failed', notes = ?, updated_at = datetime('now')
+         WHERE id = ?`
+      ).run(
+        `Claim rejected prior to refund payout; simulated refund cancelled/halted. Reason: ${String(reason).trim()}`,
+        existingRefund.id
+      );
+    }
+
     notifyCustomer(
       claim.customer_id,
       claimId,
@@ -921,24 +978,47 @@ router.patch('/refunds/:id', async (req, res) => {
       res.json(out);
       return;
     } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to update refund.' });
+      const status =
+        typeof (err as { status?: unknown })?.status === 'number'
+          ? ((err as { status: number }).status)
+          : 500;
+      res.status(status).json({ error: err instanceof Error ? err.message : 'Failed to update refund.' });
       return;
     }
   }
 
   const refund = db
     .prepare(
-      `SELECT r.*, c.claim_code
+      `SELECT r.*, c.claim_code, c.status as claim_status
        FROM refunds r
        JOIN claims c ON c.id = r.claim_id
        WHERE r.id = ?`
     )
     .get(refundId) as
-    | { id: number; claim_id: number; customer_id: number; refund_amount: number; claim_code: string; is_demo: number }
+    | {
+        id: number;
+        claim_id: number;
+        customer_id: number;
+        refund_amount: number;
+        refund_status: string;
+        claim_code: string;
+        claim_status: string;
+        is_demo: number;
+      }
     | undefined;
 
   if (!refund) {
     res.status(404).json({ error: 'Refund record not found.' });
+    return;
+  }
+
+  if (refund.claim_status === 'Rejected') {
+    res.status(409).json({ error: 'Cannot process or update a refund for a rejected claim.' });
+    return;
+  }
+
+  if (refund.refund_status === 'Completed' && refund_status !== 'Completed') {
+    res.status(409).json({ error: 'Completed refunds cannot be reverted or modified.' });
     return;
   }
 
@@ -1066,7 +1146,13 @@ router.get('/analytics', async (_req, res) => {
   });
 });
 
-function buildReportRows(startDate: string, endDate: string, status: string, scope: 0 | 1) {
+function buildReportRows(
+  startDate: string,
+  endDate: string,
+  status: string,
+  decision: string,
+  scope: 0 | 1
+): NormalizedReportRow[] {
   const clauses = ['c.is_demo = ?'];
   const params: Array<string | number> = [scope];
 
@@ -1083,15 +1169,17 @@ function buildReportRows(startDate: string, endDate: string, status: string, sco
     params.push(status);
   }
 
-  return db
+  const rawRows = db
     .prepare(
-      `SELECT c.claim_code, u.full_name as customer_name, u.email as customer_email,
+      `SELECT c.id as claim_id, c.claim_code, u.full_name as customer_name, u.email as customer_email,
               c.product_name, c.product_category, c.claim_amount, c.status as claim_status,
               c.overall_ai_assessment, c.overall_confidence_score, c.is_demo, c.created_at,
               (SELECT GROUP_CONCAT(COALESCE(adr.smaug_prediction, 'Unavailable'), ' | ')
                FROM ai_detection_results adr WHERE adr.claim_id = c.id) as openai_outputs,
               (SELECT ar.decision FROM admin_reviews ar WHERE ar.claim_id = c.id ORDER BY ar.reviewed_at DESC LIMIT 1) as admin_decision,
+              (SELECT ar.remarks FROM admin_reviews ar WHERE ar.claim_id = c.id ORDER BY ar.reviewed_at DESC LIMIT 1) as admin_remarks,
               (SELECT ar.reason FROM admin_reviews ar WHERE ar.claim_id = c.id ORDER BY ar.reviewed_at DESC LIMIT 1) as rejection_reason,
+              (SELECT ar.reviewed_at FROM admin_reviews ar WHERE ar.claim_id = c.id ORDER BY ar.reviewed_at DESC LIMIT 1) as reviewed_at,
               (SELECT r.refund_status FROM refunds r WHERE r.claim_id = c.id LIMIT 1) as refund_status
        FROM claims c
        JOIN users u ON u.id = c.customer_id
@@ -1099,113 +1187,136 @@ function buildReportRows(startDate: string, endDate: string, status: string, sco
        ORDER BY c.created_at DESC`
     )
     .all(...params) as Array<Record<string, unknown>>;
+
+  const decFilter = decision.trim();
+  const filtered = rawRows.filter((r) => {
+    if (!decFilter || decFilter === 'all') return true;
+    const revDecision = r.admin_decision ? String(r.admin_decision) : '';
+    const claimStatus = String(r.claim_status || '');
+    if (decFilter === 'reviewed') {
+      return (
+        Boolean(revDecision) ||
+        ['Accepted', 'Rejected', 'Refund Processing', 'Refund Completed', 'Additional Evidence Requested'].includes(
+          claimStatus
+        )
+      );
+    }
+    if (decFilter === 'Pending Review') {
+      return !revDecision;
+    }
+    return revDecision === decFilter || claimStatus === decFilter;
+  });
+
+  return filtered.map((r) => {
+    const claimId = Number(r.claim_id);
+    const detRows = db
+      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .all(claimId) as Array<Record<string, unknown>>;
+    const engineLabel = describeDetectionEngineFromRows(detRows);
+    const isDemoRow = Number(r.is_demo) === 1;
+    const score =
+      typeof r.overall_confidence_score === 'number'
+        ? r.overall_confidence_score
+        : r.overall_confidence_score !== null && r.overall_confidence_score !== undefined
+        ? Number(r.overall_confidence_score)
+        : null;
+    const validScore = score !== null && Number.isFinite(score) ? score : null;
+    const assessment = String(r.overall_ai_assessment || 'Detection Unavailable');
+    const claimStatus = String(r.claim_status || '');
+    const refundStatus = r.refund_status ? String(r.refund_status) : null;
+
+    return {
+      claim_code: String(r.claim_code || ''),
+      customer_name: String(r.customer_name || ''),
+      customer_email: String(r.customer_email || ''),
+      product_name: String(r.product_name || ''),
+      product_category: String(r.product_category || ''),
+      claim_amount: Number(r.claim_amount || 0),
+      claim_status: claimStatus,
+      overall_ai_assessment: assessment,
+      overall_confidence_score: validScore,
+      detection_engine: isDemoRow ? 'Simulated (Demo)' : engineLabel,
+      detection_confidence_display: formatConfidenceDisplay(validScore, assessment, engineLabel),
+      openai_outputs: String(r.openai_outputs || 'Unavailable'),
+      admin_decision: r.admin_decision ? String(r.admin_decision) : null,
+      admin_remarks: r.admin_remarks ? String(r.admin_remarks) : null,
+      rejection_reason: r.rejection_reason ? String(r.rejection_reason) : null,
+      reviewed_at: r.reviewed_at ? String(r.reviewed_at) : null,
+      refund_status: refundStatus,
+      payment_refund_status: derivePaymentRefundDisplayStatus(claimStatus, refundStatus),
+      is_demo: isDemoRow ? 1 : 0,
+      created_at: String(r.created_at || ''),
+    };
+  });
 }
 
-router.get('/reports/preview', async (req, res) => {
+async function resolveReportPayload(req: { query: Record<string, unknown> }) {
   const startDate = String(req.query.startDate || '').trim();
   const endDate = String(req.query.endDate || '').trim();
   const status = String(req.query.status || 'all').trim();
+  const decision = String(req.query.decision || 'all').trim();
 
   if (config.dataBackend === 'supabase') {
-    try {
-      res.json(await getAdminReportRowsSupabase({ startDate, endDate, status }));
-      return;
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to build report preview.' });
-      return;
-    }
+    const out = await getAdminReportRowsSupabase({ startDate, endDate, status, decision });
+    return {
+      rows: out.rows as NormalizedReportRow[],
+      isDemoMode: out.demoMode,
+      filters: { startDate, endDate, status, decision },
+    };
   }
 
   const scope = getScopeFlag();
-  const rows = buildReportRows(startDate, endDate, status, scope);
-  res.json({ rows, demoMode: scope === 1 });
+  return {
+    rows: buildReportRows(startDate, endDate, status, decision, scope),
+    isDemoMode: scope === 1,
+    filters: { startDate, endDate, status, decision },
+  };
+}
+
+router.get('/reports/preview', async (req, res) => {
+  try {
+    const payload = await resolveReportPayload(req);
+    res.json({ rows: payload.rows, demoMode: payload.isDemoMode });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to build report preview.' });
+  }
 });
 
 router.get('/reports/csv', async (req, res) => {
-  const startDate = String(req.query.startDate || '').trim();
-  const endDate = String(req.query.endDate || '').trim();
-  const status = String(req.query.status || 'all').trim();
+  try {
+    const payload = await resolveReportPayload(req);
+    const csvContent = buildReportCsvContent(payload.rows);
 
-  let rows: Array<Record<string, unknown>>;
-  let isDemoMode: boolean;
-
-  if (config.dataBackend === 'supabase') {
-    const out = await getAdminReportRowsSupabase({ startDate, endDate, status });
-    rows = out.rows;
-    isDemoMode = out.demoMode;
-  } else {
-    const scope = getScopeFlag();
-    rows = buildReportRows(startDate, endDate, status, scope);
-    isDemoMode = scope === 1;
-  }
-
-  const headers = [
-    'Data Origin',
-    'Claim ID',
-    'Customer Name',
-    'Customer Email',
-    'Product Name',
-    'Category',
-    'Claim Amount',
-    'Claim Status',
-    'Overall AI Assessment',
-    'AI Mode',
-    'OpenAI Vision Outputs',
-    'Admin Decision',
-    'Rejection Reason',
-    'Refund Status',
-    'Submitted At',
-  ];
-
-  const escapeCsv = (val: unknown): string => {
-    const str = val === null || val === undefined ? '' : String(val);
-    if (/[",\n]/.test(str)) {
-      return `"${str.replace(/"/g, '""')}"`;
-    }
-    return str;
-  };
-
-  const openaiConfigured = isOpenAIConfigured();
-  const geminiConfigured = isGeminiConfigured();
-  const activeModeLabel = openaiConfigured
-    ? geminiConfigured
-      ? 'OPENAI + GEMINI FALLBACK'
-      : 'OPENAI VISION'
-    : geminiConfigured
-    ? 'GEMINI VISION'
-    : 'AI VISION NOT CONFIGURED';
-  const csvLines = [headers.join(',')];
-  for (const r of rows) {
-    const isDemoRow = Number(r.is_demo) === 1;
-    csvLines.push(
-      [
-        isDemoRow ? 'DEMO DATA' : 'LIVE SUBMISSION',
-        r.claim_code,
-        r.customer_name,
-        r.customer_email,
-        r.product_name,
-        r.product_category,
-        r.claim_amount,
-        r.claim_status,
-        r.overall_ai_assessment,
-        isDemoRow ? 'SIMULATED' : activeModeLabel,
-        r.openai_outputs || 'Unavailable',
-        r.admin_decision || 'Pending',
-        r.rejection_reason || '',
-        r.refund_status || 'None',
-        r.created_at,
-      ]
-        .map(escapeCsv)
-        .join(',')
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="trustlens-${payload.isDemoMode ? 'demo-' : ''}claims-report-${new Date().toISOString().slice(0, 10)}.csv"`
     );
+    res.send(csvContent);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to export CSV report.' });
   }
+});
 
-  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-  res.setHeader(
-    'Content-Disposition',
-    `attachment; filename="trustlens-${isDemoMode ? 'demo-' : ''}claims-report-${new Date().toISOString().slice(0, 10)}.csv"`
-  );
-  res.send(csvLines.join('\n'));
+router.get('/reports/pdf', async (req, res) => {
+  try {
+    const payload = await resolveReportPayload(req);
+    const pdfBuffer = await generateClaimsReportPdfBuffer({
+      rows: payload.rows,
+      isDemoMode: payload.isDemoMode,
+      filters: payload.filters,
+    });
+
+    res.setHeader('Content-Type', 'application/pdf');
+    res.setHeader('Content-Length', String(pdfBuffer.length));
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="trustlens-${payload.isDemoMode ? 'demo-' : ''}claims-report-${new Date().toISOString().slice(0, 10)}.pdf"`
+    );
+    res.send(pdfBuffer);
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Failed to generate PDF report.' });
+  }
 });
 
 router.get('/settings', async (_req, res) => {

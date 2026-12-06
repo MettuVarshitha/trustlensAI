@@ -4,6 +4,9 @@ import os from 'os';
 import path from 'path';
 import { config } from '../config.ts';
 import {
+  AI_GENERATED_BLOCK_MESSAGE,
+  AI_GENERATED_BLOCK_TITLE,
+  describeDetectionEngineFromRows,
   parseOpenAIAnalysisFromRow,
   runBatchImageDetection,
   serializeOpenAIAnalysis,
@@ -11,6 +14,10 @@ import {
   summarizeQualitativeConfidence,
   type ImageDetectionPayload,
 } from './aiDetectionService.ts';
+import {
+  derivePaymentRefundDisplayStatus,
+  formatConfidenceDisplay,
+} from './reportExportService.ts';
 import {
   deleteImagesFromSupabaseStorage,
   downloadImageFromSupabaseStorage,
@@ -841,6 +848,7 @@ export async function getCustomerDashboardSupabase(
     return {
       ...f,
       overall_confidence_level: qual.confidence_level,
+      detection_engine: qual.detection_engine,
       ai_status: qual.ai_status,
       image_count: imgCountMap.get(f.id) || 0,
       latest_remarks: remarksMap.get(f.id) || null,
@@ -939,6 +947,7 @@ export async function getCustomerClaimsSupabase(
     return {
       ...f,
       overall_confidence_level: qual.confidence_level,
+      detection_engine: qual.detection_engine,
       ai_status: qual.ai_status,
       image_count: imgCountMap.get(f.id) || 0,
       admin_remarks: remarksMap.get(f.id) || null,
@@ -1257,6 +1266,60 @@ function cleanupTempFilesSafe(files: Express.Multer.File[]): void {
   }
 }
 
+function buildAiDetectionDbFields(
+  aiResult: ImageDetectionPayload,
+  isDemo: boolean
+) {
+  const isDetectra = aiResult.openai.provider === 'detectra';
+  return {
+    smaug_available: aiResult.openai.available,
+    smaug_prediction: aiResult.openai.assessment_label,
+    smaug_confidence: null,
+    smaug_explanation: serializeOpenAIAnalysis(aiResult.openai),
+    univfd_available: isDetectra && aiResult.openai.available,
+    univfd_prediction: isDetectra ? aiResult.openai.assessment_label : null,
+    univfd_confidence: isDetectra ? aiResult.combined.combined_confidence : null,
+    univfd_explanation: isDetectra ? aiResult.openai.explanation : null,
+    combined_assessment: aiResult.combined.combined_assessment,
+    combined_confidence: aiResult.combined.combined_confidence,
+    decision_rule_notes: aiResult.combined.decision_rule_notes,
+    model_status_message: aiResult.combined.model_status_message,
+    is_demo: isDemo,
+  };
+}
+
+function buildBlockedImageError(
+  files: Express.Multer.File[],
+  detections: ImageDetectionPayload[]
+): Error & {
+  status?: number;
+  code?: string;
+  title?: string;
+  flaggedImages?: Array<{ index: number; filename: string; assessment: string; confidence: number | null; engine: string }>;
+} {
+  const flaggedImages = detections
+    .map((d, idx) => ({
+      index: idx,
+      filename: files[idx]?.originalname || `image-${idx + 1}`,
+      assessment: d.combined.combined_assessment,
+      confidence: d.combined.combined_confidence,
+      engine: d.openai.engine_name || 'Detectra v3',
+    }))
+    .filter((item) => item.assessment === 'Likely AI-Generated');
+
+  const err = new Error(AI_GENERATED_BLOCK_MESSAGE) as Error & {
+    status?: number;
+    code?: string;
+    title?: string;
+    flaggedImages?: typeof flaggedImages;
+  };
+  err.status = 422;
+  err.code = 'AI_GENERATED_IMAGE_DETECTED';
+  err.title = AI_GENERATED_BLOCK_TITLE;
+  err.flaggedImages = flaggedImages;
+  return err;
+}
+
 export async function createCustomerClaimSupabase(params: {
   customerId: string;
   isDemo: boolean;
@@ -1271,10 +1334,28 @@ export async function createCustomerClaimSupabase(params: {
   files: Express.Multer.File[];
   validatedMimeTypes: string[];
   viewTypes: string[];
+  precomputedDetections?: ImageDetectionPayload[];
 }) {
   const userClient = getSupabaseRlsOrServerClient(params.accessToken);
   const admin = getSupabaseAdminClient();
 
+  // Server-side enforcement: run Detectra v3 (primary) + fallback BEFORE creating any DB claim or cloud upload
+  const detectionOutputs: ImageDetectionPayload[] =
+    params.precomputedDetections && params.precomputedDetections.length === params.files.length
+      ? params.precomputedDetections
+      : await runBatchImageDetection(
+          params.files.map((f, idx) => ({
+            imagePath: f.path,
+            mimeTypeHint: params.validatedMimeTypes[idx],
+          }))
+        );
+
+  if (detectionOutputs.some((d) => d.combined.combined_assessment === 'Likely AI-Generated')) {
+    cleanupTempFilesSafe(params.files);
+    throw buildBlockedImageError(params.files, detectionOutputs);
+  }
+
+  const summary = summarizeClaimAssessment(detectionOutputs);
   const claimCode = await generateSupabaseClaimCode(params.isDemo);
   const { data: insertedClaim, error: claimErr } = await userClient
     .from('claims')
@@ -1288,8 +1369,9 @@ export async function createCustomerClaimSupabase(params: {
       return_reason: params.return_reason,
       damage_description: params.damage_description,
       claim_amount: params.claim_amount,
-      status: 'Submitted',
-      overall_ai_assessment: 'Detection Unavailable',
+      status: summary.nextClaimStatus,
+      overall_ai_assessment: summary.overallAssessment,
+      overall_confidence_score: summary.overallConfidence,
       is_demo: params.isDemo,
     })
     .select('*')
@@ -1302,27 +1384,10 @@ export async function createCustomerClaimSupabase(params: {
 
   const claimId = num(insertedClaim.id);
   const uploadedStoragePaths: string[] = [];
-  let aiJobHandedOff = false;
 
   try {
-    await Promise.all([
-      createSupabaseNotification(
-        params.customerId,
-        claimId,
-        `Claim ${claimCode} Submitted`,
-        `Your return claim for "${params.product_name}" has been received and queued for AI verification.`,
-        'info',
-        params.isDemo
-      ),
-      admin
-        .from('claims')
-        .update({ status: 'AI Verification Pending', updated_at: new Date().toISOString() })
-        .eq('id', claimId),
-    ]);
-
     const allowedViews = new Set(['front', 'back', 'side', 'damaged']);
 
-    // Upload all images to Supabase Storage in parallel for fast, proxy-safe uploads
     const uploadResults = await Promise.all(
       params.files.map(async (file, i) => {
         const rawView = String(params.viewTypes[i] || 'front').toLowerCase();
@@ -1342,6 +1407,7 @@ export async function createCustomerClaimSupabase(params: {
           );
         }
         return {
+          index: i,
           file,
           viewType,
           storagePath: uploadRes.path,
@@ -1361,11 +1427,7 @@ export async function createCustomerClaimSupabase(params: {
       mime_type: string;
       file_size: number;
     }> = [];
-    const pendingDetectionItems: Array<{
-      imageId: number;
-      imagePath: string;
-      mimeTypeHint: string;
-    }> = [];
+    const detectionRows: Array<Record<string, unknown>> = [];
 
     for (const r of uploadResults) {
       const { data: imgRow, error: imgErr } = await userClient
@@ -1396,172 +1458,40 @@ export async function createCustomerClaimSupabase(params: {
         file_size: num(imgRow.file_size),
       });
 
-      pendingDetectionItems.push({
-        imageId,
-        imagePath: r.file.path,
-        mimeTypeHint: r.mimeType,
+      detectionRows.push({
+        image_id: imageId,
+        claim_id: claimId,
+        ...buildAiDetectionDbFields(detectionOutputs[r.index], params.isDemo),
       });
     }
 
-    // Run AI Vision analysis with a bounded synchronous wait so the HTTP upload response NEVER
-    // stalls past reverse-proxy timeouts; if AI takes longer than 12s, it finishes cleanly in
-    // the background and updates Supabase automatically.
-    const aiJobPromise: Promise<Record<string, unknown> | null> = (async () => {
-      try {
-        const detectionOutputs: ImageDetectionPayload[] = await runBatchImageDetection(
-          pendingDetectionItems.map((item) => ({
-            imagePath: item.imagePath,
-            mimeTypeHint: item.mimeTypeHint,
-          }))
-        );
+    const { error: aiErr } = await admin.from('ai_detection_results').insert(detectionRows);
+    if (aiErr) {
+      throw new Error(`Failed to record AI verification results: ${sanitizeSupabaseErrorMessage(aiErr)}`);
+    }
 
-        const rowsToInsert = pendingDetectionItems.map((item, i) => {
-          const aiResult = detectionOutputs[i];
-          return {
-            image_id: item.imageId,
-            claim_id: claimId,
-            smaug_available: aiResult.openai.available,
-            smaug_prediction: aiResult.openai.assessment_label,
-            smaug_confidence: null,
-            smaug_explanation: serializeOpenAIAnalysis(aiResult.openai),
-            univfd_available: false,
-            univfd_prediction: null,
-            univfd_confidence: null,
-            univfd_explanation: null,
-            combined_assessment: aiResult.combined.combined_assessment,
-            combined_confidence: aiResult.combined.combined_confidence,
-            decision_rule_notes: aiResult.combined.decision_rule_notes,
-            model_status_message: aiResult.combined.model_status_message,
-            is_demo: params.isDemo,
-          };
-        });
+    await createSupabaseNotification(
+      params.customerId,
+      claimId,
+      `Claim ${claimCode} Submitted`,
+      `Your return claim for "${params.product_name}" was submitted. Verification status: ${summary.overallAssessment} (${summary.nextClaimStatus}).`,
+      'info',
+      params.isDemo
+    );
 
-        const { error: aiErr } = await admin.from('ai_detection_results').insert(rowsToInsert);
-        if (aiErr) {
-          console.error(
-            `[TrustLens AI] Failed to save AI detection results for claim #${claimId}: ${sanitizeSupabaseErrorMessage(aiErr)}`
-          );
-          return null;
-        }
-
-        const summary = summarizeClaimAssessment(detectionOutputs);
-        const [{ count: totalImageCount }, { data: allDetRows }] = await Promise.all([
-          admin
-            .from('uploaded_images')
-            .select('id', { count: 'exact', head: true })
-            .eq('claim_id', claimId),
-          admin
-            .from('ai_detection_results')
-            .select('combined_assessment')
-            .eq('claim_id', claimId),
-        ]);
-
-        const allImagesAnalyzed =
-          (allDetRows?.length || 0) >= Math.max(1, totalImageCount || detectionOutputs.length);
-
-        let finalAssessment = summary.overallAssessment;
-        if (allDetRows && allDetRows.length > detectionOutputs.length) {
-          const assessments = allDetRows.map((r) => String(r.combined_assessment || 'Detection Unavailable'));
-          if (assessments.includes('Likely AI-Generated')) {
-            finalAssessment = 'Likely AI-Generated';
-          } else if (assessments.includes('Uncertain – Manual Review Required')) {
-            finalAssessment = 'Uncertain – Manual Review Required';
-          } else if (assessments.every((a) => a === 'Detection Unavailable')) {
-            finalAssessment = 'Detection Unavailable';
-          } else if (assessments.includes('Detection Unavailable')) {
-            finalAssessment = 'Uncertain – Manual Review Required';
-          } else {
-            finalAssessment = 'Likely Genuine';
-          }
-        }
-        const finalStatus = allImagesAnalyzed
-          ? finalAssessment === 'Likely Genuine'
-            ? 'AI Verification Completed'
-            : 'Manual Review Required'
-          : 'AI Verification Pending';
-
-        const { data: finalClaim, error: updErr } = await admin
-          .from('claims')
-          .update({
-            status: finalStatus,
-            overall_ai_assessment: finalAssessment,
-            overall_confidence_score: summary.overallConfidence,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', claimId)
-          .select('*')
-          .single();
-
-        if (updErr) {
-          console.error(
-            `[TrustLens AI] Failed to finalize claim #${claimId}: ${sanitizeSupabaseErrorMessage(updErr)}`
-          );
-          return null;
-        }
-
-        if (allImagesAnalyzed) {
-          await createSupabaseNotification(
-            params.customerId,
-            claimId,
-            `AI Verification Update for ${claimCode}`,
-            `Automated inspection finished with status: ${finalAssessment}. Claim is now ${finalStatus}.`,
-            finalAssessment === 'Likely AI-Generated' ? 'warning' : 'info',
-            params.isDemo
-          );
-        }
-
-        return (finalClaim as Record<string, unknown>) || null;
-      } catch (bgErr) {
-        console.error(
-          `[TrustLens AI] Background AI analysis error for claim #${claimId}:`,
-          bgErr instanceof Error ? bgErr.message : bgErr
-        );
-        await admin
-          .from('claims')
-          .update({
-            status: 'Manual Review Required',
-            overall_ai_assessment: 'Detection Unavailable',
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', claimId);
-        return null;
-      } finally {
-        cleanupTempFilesSafe(params.files);
-      }
-    })();
-
-    aiJobHandedOff = true;
-
-    let budgetTimer: ReturnType<typeof setTimeout> | undefined;
-    const completedClaim = await Promise.race([
-      aiJobPromise,
-      new Promise<null>((resolve) => {
-        budgetTimer = setTimeout(() => resolve(null), AI_UPLOAD_SYNC_BUDGET_MS);
-      }),
-    ]);
-    if (budgetTimer) clearTimeout(budgetTimer);
-
-    const responseClaim = completedClaim
-      ? formatClaimRow(completedClaim)
-      : formatClaimRow({
-          ...insertedClaim,
-          status: 'AI Verification Pending',
-        });
+    cleanupTempFilesSafe(params.files);
 
     return {
-      claim: responseClaim,
+      claim: formatClaimRow(insertedClaim),
       uploadedImages: uploadedImagesSummary,
-      aiPending: !completedClaim,
+      aiPending: false,
     };
   } catch (err) {
-    // Roll back partial cloud files & claim rows on upload/DB failure
     if (uploadedStoragePaths.length > 0) {
       await deleteImagesFromSupabaseStorage(uploadedStoragePaths);
     }
     await admin.from('claims').delete().eq('id', claimId);
-    if (!aiJobHandedOff) {
-      cleanupTempFilesSafe(params.files);
-    }
+    cleanupTempFilesSafe(params.files);
     throw err;
   }
 }
@@ -1575,6 +1505,7 @@ export async function addCustomerClaimEvidenceSupabase(params: {
   files: Express.Multer.File[];
   validatedMimeTypes: string[];
   viewTypes: string[];
+  precomputedDetections?: ImageDetectionPayload[];
 }) {
   const userClient = getSupabaseRlsOrServerClient(params.accessToken);
   const admin = getSupabaseAdminClient();
@@ -1591,14 +1522,28 @@ export async function addCustomerClaimEvidenceSupabase(params: {
     return null;
   }
 
+  // Server-side enforcement BEFORE cloud upload or image row insert
+  const newDetections: ImageDetectionPayload[] =
+    params.precomputedDetections && params.precomputedDetections.length === params.files.length
+      ? params.precomputedDetections
+      : await runBatchImageDetection(
+          params.files.map((f, idx) => ({
+            imagePath: f.path,
+            mimeTypeHint: params.validatedMimeTypes[idx],
+          }))
+        );
+
+  if (newDetections.some((d) => d.combined.combined_assessment === 'Likely AI-Generated')) {
+    cleanupTempFilesSafe(params.files);
+    throw buildBlockedImageError(params.files, newDetections);
+  }
+
   const uploadedStoragePaths: string[] = [];
   const insertedImageIds: number[] = [];
-  let aiJobHandedOff = false;
 
   try {
     const allowedViews = new Set(['front', 'back', 'side', 'damaged']);
 
-    // Upload additional evidence files to Supabase Storage in parallel
     const uploadResults = await Promise.all(
       params.files.map(async (f, i) => {
         const rawView = String(params.viewTypes[i] || 'damaged').toLowerCase();
@@ -1618,6 +1563,7 @@ export async function addCustomerClaimEvidenceSupabase(params: {
           );
         }
         return {
+          index: i,
           file: f,
           viewType,
           storagePath: uploadRes.path,
@@ -1630,12 +1576,7 @@ export async function addCustomerClaimEvidenceSupabase(params: {
       uploadedStoragePaths.push(r.storagePath);
     }
 
-    const pendingDetectionItems: Array<{
-      imageId: number;
-      imagePath: string;
-      mimeTypeHint: string;
-    }> = [];
-
+    const detectionRows: Array<Record<string, unknown>> = [];
     for (const r of uploadResults) {
       const { data: imgRow, error: imgErr } = await userClient
         .from('uploaded_images')
@@ -1657,144 +1598,81 @@ export async function addCustomerClaimEvidenceSupabase(params: {
       }
       const imageId = num(imgRow.id);
       insertedImageIds.push(imageId);
-      pendingDetectionItems.push({
-        imageId,
-        imagePath: r.file.path,
-        mimeTypeHint: r.mimeType,
+      detectionRows.push({
+        image_id: imageId,
+        claim_id: params.claimId,
+        ...buildAiDetectionDbFields(newDetections[r.index], params.isDemo),
       });
     }
 
-    const aiJobPromise: Promise<boolean> = (async () => {
-      try {
-        const newDetections: ImageDetectionPayload[] = await runBatchImageDetection(
-          pendingDetectionItems.map((item) => ({
-            imagePath: item.imagePath,
-            mimeTypeHint: item.mimeTypeHint,
-          }))
-        );
+    const { error: aiErr } = await admin.from('ai_detection_results').insert(detectionRows);
+    if (aiErr) {
+      throw new Error(`Failed to save evidence AI results: ${sanitizeSupabaseErrorMessage(aiErr)}`);
+    }
 
-        const rowsToInsert = pendingDetectionItems.map((item, i) => {
-          const aiResult = newDetections[i];
-          return {
-            image_id: item.imageId,
-            claim_id: params.claimId,
-            smaug_available: aiResult.openai.available,
-            smaug_prediction: aiResult.openai.assessment_label,
-            smaug_confidence: null,
-            smaug_explanation: serializeOpenAIAnalysis(aiResult.openai),
-            univfd_available: false,
-            univfd_prediction: null,
-            univfd_confidence: null,
-            univfd_explanation: null,
-            combined_assessment: aiResult.combined.combined_assessment,
-            combined_confidence: aiResult.combined.combined_confidence,
-            decision_rule_notes: aiResult.combined.decision_rule_notes,
-            model_status_message: aiResult.combined.model_status_message,
-            is_demo: params.isDemo,
-          };
-        });
+    let summary = summarizeClaimAssessment(newDetections);
+    const { data: allDetRows } = await admin
+      .from('ai_detection_results')
+      .select('combined_assessment, combined_confidence')
+      .eq('claim_id', params.claimId);
 
-        const { error: aiErr } = await admin.from('ai_detection_results').insert(rowsToInsert);
-        if (aiErr) {
-          console.error(
-            `[TrustLens AI] Failed to save evidence AI results for claim #${params.claimId}: ${sanitizeSupabaseErrorMessage(aiErr)}`
-          );
-          return false;
-        }
-
-        // Aggregate across ALL saved detections for this claim so multi-batch uploads remain consistent
-        let summary = summarizeClaimAssessment(newDetections);
-        const [{ count: totalImageCount }, { data: allDetRows }] = await Promise.all([
-          admin
-            .from('uploaded_images')
-            .select('id', { count: 'exact', head: true })
-            .eq('claim_id', params.claimId),
-          admin
-            .from('ai_detection_results')
-            .select('combined_assessment, combined_confidence')
-            .eq('claim_id', params.claimId),
-        ]);
-
-        const allImagesAnalyzed =
-          (allDetRows?.length || 0) >= Math.max(1, totalImageCount || newDetections.length);
-
-        if (allDetRows && allDetRows.length > newDetections.length) {
-          const assessments = allDetRows.map((r) => String(r.combined_assessment || 'Detection Unavailable'));
-          let overallAssessment = 'Likely Genuine';
-          if (assessments.includes('Likely AI-Generated')) {
-            overallAssessment = 'Likely AI-Generated';
-          } else if (assessments.includes('Uncertain – Manual Review Required')) {
-            overallAssessment = 'Uncertain – Manual Review Required';
-          } else if (assessments.every((a) => a === 'Detection Unavailable')) {
-            overallAssessment = 'Detection Unavailable';
-          } else if (assessments.includes('Detection Unavailable')) {
-            overallAssessment = 'Uncertain – Manual Review Required';
-          }
-          const nextClaimStatus =
-            overallAssessment === 'Likely Genuine'
-              ? 'AI Verification Completed'
-              : 'Manual Review Required';
-          summary = {
-            ...summary,
-            overallAssessment: overallAssessment as typeof summary.overallAssessment,
-            nextClaimStatus,
-          };
-        }
-
-        const nextStatus = allImagesAnalyzed
-          ? params.initialBatch
-            ? summary.nextClaimStatus
-            : 'Manual Review Required'
-          : 'AI Verification Pending';
-
-        await admin
-          .from('claims')
-          .update({
-            status: nextStatus,
-            overall_ai_assessment: summary.overallAssessment,
-            overall_confidence_score: summary.overallConfidence,
-            updated_at: new Date().toISOString(),
-          })
-          .eq('id', params.claimId);
-
-        if (!params.initialBatch) {
-          await createSupabaseNotification(
-            params.customerId,
-            params.claimId,
-            `Additional Evidence Submitted (${claim.claim_code})`,
-            `Uploaded ${params.files.length} additional image(s). Claim returned to manual admin review queue.`,
-            'info',
-            params.isDemo
-          );
-        }
-        return true;
-      } catch (bgErr) {
-        console.error(
-          `[TrustLens AI] Background evidence AI analysis error for claim #${params.claimId}:`,
-          bgErr instanceof Error ? bgErr.message : bgErr
-        );
-        return false;
-      } finally {
-        cleanupTempFilesSafe(params.files);
+    if (allDetRows && allDetRows.length > newDetections.length) {
+      const assessments = allDetRows.map((r) => String(r.combined_assessment || 'Detection Unavailable'));
+      let overallAssessment = 'Likely Genuine';
+      if (assessments.includes('Likely AI-Generated')) {
+        overallAssessment = 'Likely AI-Generated';
+      } else if (assessments.includes('Uncertain – Manual Review Required')) {
+        overallAssessment = 'Uncertain – Manual Review Required';
+      } else if (assessments.every((a) => a === 'Detection Unavailable')) {
+        overallAssessment = 'Detection Unavailable';
+      } else if (assessments.includes('Detection Unavailable')) {
+        overallAssessment = 'Uncertain – Manual Review Required';
       }
-    })();
+      const numericVals = allDetRows
+        .map((r) => numOrNull(r.combined_confidence))
+        .filter((v): v is number => v !== null);
+      summary = {
+        overallAssessment: overallAssessment as typeof summary.overallAssessment,
+        overallConfidence:
+          numericVals.length === allDetRows.length && numericVals.length > 0
+            ? Number(Math.min(...numericVals).toFixed(4))
+            : null,
+        nextClaimStatus:
+          overallAssessment === 'Likely Genuine'
+            ? 'AI Verification Completed'
+            : 'Manual Review Required',
+      };
+    }
 
-    aiJobHandedOff = true;
+    const nextStatus = params.initialBatch ? summary.nextClaimStatus : 'Manual Review Required';
+    await admin
+      .from('claims')
+      .update({
+        status: nextStatus,
+        overall_ai_assessment: summary.overallAssessment,
+        overall_confidence_score: summary.overallConfidence,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', params.claimId);
 
-    let budgetTimer: ReturnType<typeof setTimeout> | undefined;
-    const completedWithinBudget = await Promise.race([
-      aiJobPromise,
-      new Promise<boolean>((resolve) => {
-        budgetTimer = setTimeout(() => resolve(false), AI_UPLOAD_SYNC_BUDGET_MS);
-      }),
-    ]);
-    if (budgetTimer) clearTimeout(budgetTimer);
+    if (!params.initialBatch) {
+      await createSupabaseNotification(
+        params.customerId,
+        params.claimId,
+        `Additional Evidence Submitted (${claim.claim_code})`,
+        `Uploaded ${params.files.length} additional image(s). Claim returned to manual admin review queue.`,
+        'info',
+        params.isDemo
+      );
+    }
 
     const { data: uploadedImages } = await userClient
       .from('uploaded_images')
       .select('id, view_type, original_filename, mime_type, file_size')
       .eq('claim_id', params.claimId)
       .order('id', { ascending: true });
+
+    cleanupTempFilesSafe(params.files);
 
     return {
       uploadedCount: params.files.length,
@@ -1805,7 +1683,7 @@ export async function addCustomerClaimEvidenceSupabase(params: {
         mime_type: String(img.mime_type),
         file_size: num(img.file_size),
       })),
-      aiPending: !completedWithinBudget,
+      aiPending: false,
     };
   } catch (err) {
     if (uploadedStoragePaths.length > 0) {
@@ -1814,9 +1692,7 @@ export async function addCustomerClaimEvidenceSupabase(params: {
     if (insertedImageIds.length > 0) {
       await admin.from('uploaded_images').delete().in('id', insertedImageIds);
     }
-    if (!aiJobHandedOff) {
-      cleanupTempFilesSafe(params.files);
-    }
+    cleanupTempFilesSafe(params.files);
     throw err;
   }
 }
@@ -2140,6 +2016,7 @@ export async function getAdminDashboardSupabase(params: {
     return {
       ...f,
       overall_confidence_level: qual.confidence_level,
+      detection_engine: qual.detection_engine,
       ai_status: qual.ai_status,
       customer_name: cust?.full_name || 'Customer',
       customer_email: cust?.email || '',
@@ -2536,18 +2413,7 @@ export async function reverifyAdminClaimSupabase(
       }
 
       const detectionPayload = {
-        smaug_available: result.openai.available,
-        smaug_prediction: result.openai.assessment_label,
-        smaug_confidence: null,
-        smaug_explanation: serializeOpenAIAnalysis(result.openai),
-        univfd_available: false,
-        univfd_prediction: null,
-        univfd_confidence: null,
-        univfd_explanation: null,
-        combined_assessment: result.combined.combined_assessment,
-        combined_confidence: result.combined.combined_confidence,
-        decision_rule_notes: result.combined.decision_rule_notes,
-        model_status_message: result.combined.model_status_message,
+        ...buildAiDetectionDbFields(result, false),
         verified_at: new Date().toISOString(),
       };
 
@@ -2560,7 +2426,6 @@ export async function reverifyAdminClaimSupabase(
         await admin.from('ai_detection_results').insert({
           image_id: imageId,
           claim_id: claimId,
-          is_demo: false,
           ...detectionPayload,
         });
       }
@@ -2581,7 +2446,7 @@ export async function reverifyAdminClaimSupabase(
           combined_assessment: String(
             row.combined_assessment || 'Detection Unavailable'
           ) as ImageDetectionPayload['combined']['combined_assessment'],
-          combined_confidence: null,
+          combined_confidence: numOrNull(row.combined_confidence),
           decision_rule_notes: String(row.decision_rule_notes || ''),
           model_status_message: String(row.model_status_message || ''),
         },
@@ -2609,11 +2474,13 @@ export async function reverifyAdminClaimSupabase(
 
     const usedProvider = outputs.find((o) => o.openai.available)?.openai.provider;
     const providerLabel =
-      usedProvider === 'gemini'
+      usedProvider === 'detectra'
+        ? 'Detectra v3'
+        : usedProvider === 'gemini'
         ? 'Gemini Vision'
         : usedProvider === 'openai'
         ? 'OpenAI Vision'
-        : 'AI Vision';
+        : 'AI Detection';
 
     return {
       status: 200,
@@ -2714,6 +2581,7 @@ export async function getAdminClaimsSupabase(params: {
       customer_email: cust?.email || '',
       image_count: imgCountMap.get(f.id) || 0,
       overall_confidence_level: qual.confidence_level,
+      detection_engine: qual.detection_engine,
       ai_status: qual.ai_status,
       latest_reason: rev?.reason || null,
       latest_remarks: rev?.remarks || null,
@@ -2819,13 +2687,27 @@ export async function submitAdminClaimReviewSupabase(params: {
   const admin = getSupabaseAdminClient();
   const { data: claim } = await admin
     .from('claims')
-    .select('id, claim_code, customer_id, claim_amount, product_name, is_demo')
+    .select('id, claim_code, customer_id, claim_amount, product_name, status, is_demo')
     .eq('id', params.claimId)
     .maybeSingle();
 
   if (!claim) return null;
 
   const isDemo = Boolean(claim.is_demo);
+
+  const { data: existingRefund } = await admin
+    .from('refunds')
+    .select('id, refund_status')
+    .eq('claim_id', params.claimId)
+    .maybeSingle();
+
+  if (params.decision === 'Rejected' && existingRefund?.refund_status === 'Completed') {
+    const err = new Error('Cannot reject a claim whose refund has already been completed.') as Error & {
+      status?: number;
+    };
+    err.status = 409;
+    throw err;
+  }
 
   const { error: revErr } = await admin.from('admin_reviews').insert({
     claim_id: params.claimId,
@@ -2845,12 +2727,6 @@ export async function submitAdminClaimReviewSupabase(params: {
     .eq('id', params.claimId);
 
   if (params.decision === 'Accepted') {
-    const { data: existingRefund } = await admin
-      .from('refunds')
-      .select('id')
-      .eq('claim_id', params.claimId)
-      .maybeSingle();
-
     if (!existingRefund) {
       const refCode = `${isDemo ? 'DEMO-' : ''}SIM-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
       await admin.from('refunds').insert({
@@ -2873,6 +2749,20 @@ export async function submitAdminClaimReviewSupabase(params: {
       isDemo
     );
   } else if (params.decision === 'Rejected') {
+    if (
+      existingRefund &&
+      (existingRefund.refund_status === 'Pending' || existingRefund.refund_status === 'Processing')
+    ) {
+      await admin
+        .from('refunds')
+        .update({
+          refund_status: 'Failed',
+          notes: 'Claim rejected prior to refund payout; simulated refund cancelled/halted.',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', num(existingRefund.id));
+    }
+
     await createSupabaseNotification(
       String(claim.customer_id),
       params.claimId,
@@ -2969,9 +2859,25 @@ export async function updateAdminRefundSupabase(params: {
 
   const { data: claim } = await admin
     .from('claims')
-    .select('claim_code')
+    .select('claim_code, status')
     .eq('id', num(refund.claim_id))
     .maybeSingle();
+
+  if (claim?.status === 'Rejected') {
+    const err = new Error('Cannot process or update a refund for a rejected claim.') as Error & {
+      status?: number;
+    };
+    err.status = 409;
+    throw err;
+  }
+
+  if (refund.refund_status === 'Completed' && params.refund_status !== 'Completed') {
+    const err = new Error('Completed refunds cannot be reverted or modified.') as Error & {
+      status?: number;
+    };
+    err.status = 409;
+    throw err;
+  }
 
   await admin
     .from('refunds')
@@ -3103,6 +3009,7 @@ export async function getAdminReportRowsSupabase(params: {
   startDate: string;
   endDate: string;
   status: string;
+  decision?: string;
 }) {
   const admin = getSupabaseAdminClient();
   const isDemo = await isSupabaseDemoModeEnabled();
@@ -3116,10 +3023,13 @@ export async function getAdminReportRowsSupabase(params: {
   ] = await Promise.all([
     admin.from('claims').select('*').eq('is_demo', isDemo).order('created_at', { ascending: false }),
     admin.from('profiles').select('id, full_name, email').eq('is_demo', isDemo),
-    admin.from('ai_detection_results').select('claim_id, smaug_prediction, model_status_message').eq('is_demo', isDemo),
+    admin
+      .from('ai_detection_results')
+      .select('claim_id, smaug_prediction, smaug_explanation, combined_confidence, model_status_message')
+      .eq('is_demo', isDemo),
     admin
       .from('admin_reviews')
-      .select('claim_id, decision, reason, reviewed_at')
+      .select('claim_id, decision, reason, remarks, reviewed_at')
       .eq('is_demo', isDemo)
       .order('reviewed_at', { ascending: false }),
     admin.from('refunds').select('claim_id, refund_status').eq('is_demo', isDemo),
@@ -3131,18 +3041,31 @@ export async function getAdminReportRowsSupabase(params: {
   }
 
   const openaiMap = new Map<number, string[]>();
+  const detRowsByClaim = new Map<number, Array<Record<string, unknown>>>();
   for (const d of detsData || []) {
     const cid = num(d.claim_id);
     const list = openaiMap.get(cid) || [];
     list.push(String(d.smaug_prediction || 'Unavailable'));
     openaiMap.set(cid, list);
+
+    const rowList = detRowsByClaim.get(cid) || [];
+    rowList.push(d as Record<string, unknown>);
+    detRowsByClaim.set(cid, rowList);
   }
 
-  const revMap = new Map<number, { decision: string; reason: string }>();
+  const revMap = new Map<
+    number,
+    { decision: string; reason: string; remarks: string; reviewed_at: string }
+  >();
   for (const r of revsData || []) {
     const cid = num(r.claim_id);
     if (!revMap.has(cid)) {
-      revMap.set(cid, { decision: String(r.decision || ''), reason: String(r.reason || '') });
+      revMap.set(cid, {
+        decision: String(r.decision || ''),
+        reason: String(r.reason || ''),
+        remarks: String(r.remarks || ''),
+        reviewed_at: String(r.reviewed_at || ''),
+      });
     }
   }
 
@@ -3151,18 +3074,46 @@ export async function getAdminReportRowsSupabase(params: {
     refMap.set(num(rf.claim_id), String(rf.refund_status));
   }
 
+  const decisionFilter = (params.decision || 'all').trim();
+
   const rows = (claimsData || [])
     .filter((c) => {
       const dStr = String(c.created_at || '').slice(0, 10);
       if (params.startDate && dStr < params.startDate) return false;
       if (params.endDate && dStr > params.endDate) return false;
-      if (params.status && params.status !== 'all' && String(c.status) !== params.status) return false;
+      const claimStatus = String(c.status || '');
+      if (params.status && params.status !== 'all' && claimStatus !== params.status) return false;
+
+      if (decisionFilter && decisionFilter !== 'all') {
+        const rev = revMap.get(num(c.id));
+        const hasDecision = Boolean(rev?.decision);
+        if (decisionFilter === 'reviewed') {
+          if (
+            !hasDecision &&
+            !['Accepted', 'Rejected', 'Refund Processing', 'Refund Completed', 'Additional Evidence Requested'].includes(
+              claimStatus
+            )
+          ) {
+            return false;
+          }
+        } else if (decisionFilter === 'Pending Review') {
+          if (hasDecision) return false;
+        } else {
+          if (rev?.decision !== decisionFilter && claimStatus !== decisionFilter) return false;
+        }
+      }
       return true;
     })
     .map((c) => {
       const cid = num(c.id);
       const cust = profileMap.get(String(c.customer_id));
       const rev = revMap.get(cid);
+      const claimStatus = String(c.status || '');
+      const refundStatus = refMap.get(cid) || null;
+      const engineLabel = describeDetectionEngineFromRows(detRowsByClaim.get(cid) || []);
+      const score = numOrNull(c.overall_confidence_score);
+      const assessment = String(c.overall_ai_assessment || 'Detection Unavailable');
+
       return {
         claim_code: String(c.claim_code),
         customer_name: cust?.full_name || 'Customer',
@@ -3170,15 +3121,20 @@ export async function getAdminReportRowsSupabase(params: {
         product_name: String(c.product_name),
         product_category: String(c.product_category),
         claim_amount: num(c.claim_amount),
-        claim_status: String(c.status),
-        overall_ai_assessment: String(c.overall_ai_assessment),
-        overall_confidence_score: numOrNull(c.overall_confidence_score),
-        is_demo: boolToInt(c.is_demo),
-        created_at: String(c.created_at || ''),
+        claim_status: claimStatus,
+        overall_ai_assessment: assessment,
+        overall_confidence_score: score,
+        detection_engine: boolToInt(c.is_demo) === 1 ? 'Simulated (Demo)' : engineLabel,
+        detection_confidence_display: formatConfidenceDisplay(score, assessment, engineLabel),
         openai_outputs: (openaiMap.get(cid) || []).join(' | ') || 'Unavailable',
         admin_decision: rev?.decision || null,
+        admin_remarks: rev?.remarks || null,
         rejection_reason: rev?.reason || null,
-        refund_status: refMap.get(cid) || null,
+        reviewed_at: rev?.reviewed_at || null,
+        refund_status: refundStatus,
+        payment_refund_status: derivePaymentRefundDisplayStatus(claimStatus, refundStatus),
+        is_demo: boolToInt(c.is_demo),
+        created_at: String(c.created_at || ''),
       };
     });
 

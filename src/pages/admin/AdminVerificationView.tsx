@@ -7,7 +7,6 @@ import {
   AIModelStatusBanner,
   DemoDataTag,
   EmptyState,
-  ForensicReticle,
   OpenAIAnalysisPanel,
   formatDateTime,
 } from '../../components/StatusIndicator';
@@ -29,15 +28,6 @@ interface VerificationRow {
   decision_rule_notes: string;
   model_status_message: string;
   verified_at: string;
-}
-
-function reticleTone(
-  assessment: CombinedAssessment | null | undefined
-): 'violet' | 'emerald' | 'rose' | 'amber' {
-  if (assessment === 'Likely Genuine') return 'emerald';
-  if (assessment === 'Likely AI-Generated') return 'rose';
-  if (assessment === 'Uncertain – Manual Review Required') return 'amber';
-  return 'violet';
 }
 
 export function AdminVerificationView({
@@ -71,6 +61,7 @@ export function AdminVerificationView({
   useEffect(() => {
     const timer = setTimeout(loadData, 150);
     return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [search, assessment]);
 
   const rerun = async (claimId: number) => {
@@ -91,28 +82,28 @@ export function AdminVerificationView({
       <AIModelStatusBanner health={health} />
 
       {error && (
-        <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5 text-xs text-rose-200 flex items-center gap-2">
-          <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+        <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 flex items-center gap-2">
+          <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
           <span>{error}</span>
         </div>
       )}
 
-      <div className="tl-card rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[260px]">
-          <div className="relative flex-1 max-w-sm">
+      <div className="tl-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+          <div className="relative flex-1 sm:max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search claim ID, product, customer..."
-              className="tl-input w-full pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
             />
           </div>
           <select
             value={assessment}
             onChange={(e) => setAssessment(e.target.value)}
-            className="tl-input px-3.5 py-2.5 rounded-xl text-sm"
+            className="tl-input min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm sm:w-64"
           >
             <option value="all">All Combined Assessments</option>
             <option value="Likely AI-Generated">Likely AI-Generated</option>
@@ -121,7 +112,7 @@ export function AdminVerificationView({
             <option value="Detection Unavailable">Detection Unavailable</option>
           </select>
         </div>
-        <div className="text-xs font-mono-tabular text-slate-400">
+        <div className="text-xs font-mono-tabular text-slate-500 shrink-0">
           {loading ? 'Loading...' : `${rows.length} ${rows.length === 1 ? 'record' : 'records'}`}
         </div>
       </div>
@@ -134,8 +125,8 @@ export function AdminVerificationView({
       ) : rows.length === 0 ? (
         <EmptyState
           icon={Cpu}
-          title="No AI verification records yet"
-          description="Every uploaded claim photo analyzed by AI Vision is logged here for administrator review."
+          title="No verification records yet"
+          description="Every uploaded claim photo analyzed by Detectra v3 and fallback vision engines is logged here for administrator review."
         />
       ) : (
         <div className="space-y-4">
@@ -144,46 +135,42 @@ export function AdminVerificationView({
             return (
               <div
                 key={r.id}
-                className="tl-card rounded-2xl p-5 grid grid-cols-1 lg:grid-cols-12 gap-5"
+                className="tl-card rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5"
               >
                 <div className="lg:col-span-3 space-y-2.5">
-                  <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-purple-400/20 bg-[#080414]">
+                  <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                     <img
                       src={authorizedUrl(`/api/images/${r.image_id}/file`)}
                       alt={r.original_filename}
                       referrerPolicy="no-referrer"
                       className="w-full h-full object-cover"
                     />
-                    <ForensicReticle
-                      scanning={isRerunning}
-                      tone={reticleTone(r.combined_assessment)}
-                    />
                   </div>
                   <div className="flex items-center justify-between gap-2 text-xs">
                     <div className="flex items-center gap-1.5 min-w-0">
-                      <span className="font-mono-tabular font-semibold text-slate-100 truncate">
+                      <span className="font-mono-tabular font-semibold text-slate-900 truncate">
                         {r.claim_code}
                       </span>
                       {r.is_demo === 1 && <DemoDataTag />}
                     </div>
-                    <span className="capitalize text-slate-400 shrink-0 text-[11px]">
+                    <span className="capitalize text-slate-500 shrink-0 text-[11px]">
                       {r.view_type} view
                     </span>
                   </div>
-                  <div className="text-[11px] text-slate-400 truncate">
+                  <div className="text-[11px] text-slate-500 truncate">
                     {r.product_name} · {r.customer_name}
                   </div>
                 </div>
 
                 <div className="lg:col-span-9 space-y-3 text-xs">
-                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-purple-400/15">
+                  <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-200">
                     <AIAssessmentLabel
                       assessment={r.combined_assessment}
                       isSimulated={r.is_demo === 1}
                       pending={isRerunning}
                     />
                     <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-mono-tabular text-slate-400 mr-1">
+                      <span className="font-mono-tabular text-slate-500 mr-1">
                         {formatDateTime(r.verified_at)}
                       </span>
                       {r.is_demo !== 1 && (
@@ -191,10 +178,10 @@ export function AdminVerificationView({
                           type="button"
                           onClick={() => rerun(r.claim_id)}
                           disabled={isRerunning}
-                          className="tl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
+                          className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
                         >
                           <RefreshCw
-                            className={`w-3.5 h-3.5 text-violet-300 ${isRerunning ? 'animate-spin' : ''}`}
+                            className={`w-3.5 h-3.5 text-blue-600 ${isRerunning ? 'animate-spin' : ''}`}
                           />
                           <span>{isRerunning ? 'Re-verifying...' : 'Re-verify'}</span>
                         </button>
@@ -202,7 +189,7 @@ export function AdminVerificationView({
                       <button
                         type="button"
                         onClick={() => onInspectClaim(r.claim_id)}
-                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-violet-600/20 hover:bg-violet-600/35 border border-violet-500/35 text-violet-200 text-xs font-medium transition-colors cursor-pointer"
+                        className="tl-btn-primary inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>Open Claim</span>
@@ -222,8 +209,8 @@ export function AdminVerificationView({
                   />
 
                   {r.decision_rule_notes && (
-                    <p className="text-slate-400 leading-relaxed">
-                      <span className="text-slate-200 font-medium">Review Guidance: </span>
+                    <p className="text-slate-600 leading-relaxed">
+                      <span className="text-slate-900 font-medium">Review Guidance: </span>
                       {r.decision_rule_notes}
                     </p>
                   )}

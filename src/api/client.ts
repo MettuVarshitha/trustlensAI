@@ -1,6 +1,30 @@
 const TOKEN_STORAGE_KEY = 'trustlens_auth_token';
 const RAW_API_BASE_URL = (import.meta.env?.VITE_API_BASE_URL || '').trim();
 
+export class ApiRequestError extends Error {
+  status: number;
+  code?: string;
+  title?: string;
+  flaggedImages?: unknown[];
+
+  constructor(
+    message: string,
+    options?: {
+      status?: number;
+      code?: string;
+      title?: string;
+      flaggedImages?: unknown[];
+    }
+  ) {
+    super(message);
+    this.name = 'ApiRequestError';
+    this.status = options?.status ?? 500;
+    this.code = options?.code;
+    this.title = options?.title;
+    this.flaggedImages = options?.flaggedImages;
+  }
+}
+
 export function sanitizeApiBaseUrl(rawValue: string): string {
   let candidate = rawValue.trim();
   if (!candidate) return '';
@@ -209,7 +233,9 @@ async function handleResponse<T>(res: Response, requestUrl = ''): Promise<T> {
       if (res.status === 401) {
         notifyUnauthorizedIfSessionExpired(requestUrl);
       }
-      throw new Error(formatNonJsonResponseError(res.status, text));
+      throw new ApiRequestError(formatNonJsonResponseError(res.status, text), {
+        status: res.status,
+      });
     }
   }
   if (!res.ok) {
@@ -220,7 +246,12 @@ async function handleResponse<T>(res: Response, requestUrl = ''): Promise<T> {
       typeof data.error === 'string' && data.error.trim()
         ? data.error.trim()
         : formatNonJsonResponseError(res.status, '');
-    throw new Error(errMsg);
+    throw new ApiRequestError(errMsg, {
+      status: res.status,
+      code: typeof data.code === 'string' ? data.code : undefined,
+      title: typeof data.title === 'string' ? data.title : undefined,
+      flaggedImages: Array.isArray(data.flaggedImages) ? data.flaggedImages : undefined,
+    });
   }
   return data as T;
 }
@@ -308,48 +339,109 @@ export async function apiDelete<T>(url: string): Promise<T> {
   return handleResponse<T>(res, targetUrl);
 }
 
-function formatUploadHttpError(status: number, responseText: string): string {
+export async function downloadAuthorizedFile(
+  url: string,
+  fallbackFilename: string
+): Promise<void> {
+  const targetUrl = buildApiUrl(url);
+  const res = await safeFetch(targetUrl, {
+    method: 'GET',
+    credentials: 'include',
+    headers: buildAuthHeaders(),
+  });
+
+  const refreshedToken = res.headers.get('X-TrustLens-Refreshed-Token');
+  if (refreshedToken) {
+    setAuthToken(refreshedToken);
+  }
+
+  if (!res.ok) {
+    const text = await res.text();
+    let data: Record<string, unknown> = {};
+    try {
+      data = text ? (JSON.parse(text) as Record<string, unknown>) : {};
+    } catch {
+      // ignore non-json
+    }
+    if (res.status === 401) {
+      notifyUnauthorizedIfSessionExpired(targetUrl);
+    }
+    const errMsg =
+      typeof data.error === 'string' && data.error.trim()
+        ? data.error.trim()
+        : formatNonJsonResponseError(res.status, text);
+    throw new ApiRequestError(errMsg, {
+      status: res.status,
+      code: typeof data.code === 'string' ? data.code : undefined,
+    });
+  }
+
+  const blob = await res.blob();
+  const disposition = res.headers.get('content-disposition') || '';
+  const match = disposition.match(/filename="?([^"]+)"?/i);
+  const filename = match?.[1]?.trim() || fallbackFilename;
+
+  const objectUrl = URL.createObjectURL(blob);
+  const anchor = document.createElement('a');
+  anchor.href = objectUrl;
+  anchor.download = filename;
+  document.body.appendChild(anchor);
+  anchor.click();
+  anchor.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1500);
+}
+
+function buildUploadHttpError(status: number, responseText: string): ApiRequestError {
   let parsedError: string | null = null;
+  let code: string | undefined;
+  let title: string | undefined;
+  let flaggedImages: unknown[] | undefined;
+
   try {
-    const parsed = responseText ? JSON.parse(responseText) : {};
+    const parsed = responseText ? (JSON.parse(responseText) as Record<string, unknown>) : {};
     if (typeof parsed.error === 'string' && parsed.error.trim()) {
       parsedError = parsed.error.trim();
+    }
+    if (typeof parsed.code === 'string') {
+      code = parsed.code;
+    }
+    if (typeof parsed.title === 'string') {
+      title = parsed.title;
+    }
+    if (Array.isArray(parsed.flaggedImages)) {
+      flaggedImages = parsed.flaggedImages;
     }
   } catch {
     // Non-JSON error body (e.g., proxy HTML page)
   }
 
+  let message = parsedError || `Image upload failed with status ${status}. Please try again.`;
+
   if (status === 413) {
-    return (
+    message =
       parsedError ||
-      'Upload rejected (413): Request payload exceeded the server or hosting proxy limit. Please try smaller images.'
-    );
-  }
-  if (status === 401) {
+      'Upload rejected (413): Request payload exceeded the server or hosting proxy limit. Please try smaller images.';
+  } else if (status === 401) {
     clearAuthToken();
-    return parsedError || 'Your session has expired (401). Please sign in again and retry your upload.';
-  }
-  if (status === 403) {
-    return (
+    message =
+      parsedError || 'Your session has expired (401). Please sign in again and retry your upload.';
+  } else if (status === 403) {
+    message =
       parsedError ||
-      'Access denied (403). Please refresh the page and confirm you are signed in as a customer.'
-    );
-  }
-  if (status === 429) {
-    return (
-      parsedError ||
-      'Rate limit exceeded (429). Please wait a moment and try submitting again.'
-    );
-  }
-  if (status === 502 || status === 503 || status === 504) {
-    return `The server is temporarily unavailable or timed out (${status}). Please wait a moment and try again.`;
+      'Access denied (403). Please refresh the page and confirm you are signed in as a customer.';
+  } else if (status === 429) {
+    message =
+      parsedError || 'Rate limit exceeded (429). Please wait a moment and try submitting again.';
+  } else if (status === 502 || status === 503 || status === 504) {
+    message = `The server is temporarily unavailable or timed out (${status}). Please wait a moment and try again.`;
   }
 
-  if (parsedError) {
-    return parsedError;
-  }
-
-  return `Image upload failed with status ${status}. Please try again.`;
+  return new ApiRequestError(message, {
+    status,
+    code,
+    title,
+    flaggedImages,
+  });
 }
 
 async function diagnoseUploadNetworkFailure(): Promise<string> {
@@ -445,7 +537,7 @@ async function uploadFormViaFetchFallback<T>(
   }
   const text = await res.text();
   if (!res.ok) {
-    throw new Error(formatUploadHttpError(res.status, text));
+    throw buildUploadHttpError(res.status, text);
   }
   onProgress(100);
   return parseUploadJsonResponse<T>(text, res.headers.get('content-type'));
@@ -501,7 +593,7 @@ function sendXhrUpload<T>(
         return;
       }
 
-      reject(new Error(formatUploadHttpError(xhr.status, xhr.responseText || '')));
+      reject(buildUploadHttpError(xhr.status, xhr.responseText || ''));
     };
 
     xhr.ontimeout = () => {
@@ -533,13 +625,10 @@ export async function uploadFormWithProgress<T>(
     return await sendXhrUpload<T>(targetUrl, formData, onProgress, options);
   } catch (err) {
     if (err instanceof Error && err.name === 'XhrNetworkError') {
-      // Wait briefly for server readiness in case of a transient restart or keep-alive reset,
-      // then retry once using standard Fetch transport with the same X-Idempotency-Key.
       await waitForServerHealthBriefly(5000);
       try {
         return await uploadFormViaFetchFallback<T>(targetUrl, formData, onProgress, options);
       } catch (fallbackErr) {
-        // Preserve real HTTP/server error messages from fetch fallback (including 401/413/429/500)
         if (
           fallbackErr instanceof Error &&
           fallbackErr.name !== 'TypeError' &&

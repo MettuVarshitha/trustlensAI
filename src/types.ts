@@ -51,6 +51,7 @@ export interface ClaimSummary {
   overall_ai_assessment: CombinedAssessment;
   overall_confidence_score: number | null;
   overall_confidence_level?: 'Low' | 'Moderate' | 'High' | null;
+  detection_engine?: string | null;
   ai_status?: OpenAIReadinessStatus | null;
   image_count?: number;
   latest_remarks?: string | null;
@@ -85,7 +86,7 @@ export type StructuredImageClassification =
 export type VisionSignalLevel = 'Low' | 'Medium' | 'High';
 
 export interface ProviderComparisonResult {
-  provider: 'openai' | 'gemini';
+  provider: 'detectra' | 'openai' | 'gemini';
   model: string;
   available: boolean;
   status: OpenAIReadinessStatus;
@@ -101,7 +102,8 @@ export interface ProviderComparisonResult {
 }
 
 export interface OpenAIImageAnalysis {
-  provider: 'openai' | 'gemini';
+  provider: 'detectra' | 'openai' | 'gemini';
+  engine_name?: string;
   model: string;
   available: boolean;
   status: OpenAIReadinessStatus;
@@ -112,6 +114,10 @@ export interface OpenAIImageAnalysis {
   visual_indicators?: string[];
   genuine_indicators?: string[];
   confidence?: VisionSignalLevel | null;
+  detectra_score?: number | null;
+  detectra_logit?: number | null;
+  detectra_band?: 'low_ai_signal' | 'uncertain_manual_review' | 'elevated_ai_signal' | null;
+  inference_ms?: number | null;
   explanation: string;
   observations: string[];
   confidence_level: 'Low' | 'Moderate' | 'High' | null;
@@ -120,6 +126,7 @@ export interface OpenAIImageAnalysis {
   fallback_from?: string | null;
   error_message?: string | null;
   provider_results?: {
+    detectra?: ProviderComparisonResult | null;
     openai?: ProviderComparisonResult | null;
     gemini?: ProviderComparisonResult | null;
   } | null;
@@ -141,6 +148,31 @@ export interface ClaimImageWithDetection {
   model_status_message: string | null;
   is_demo?: number;
   verified_at: string | null;
+}
+
+export interface PreVerifyImageResult {
+  index: number;
+  filename: string;
+  combined_assessment: CombinedAssessment;
+  combined_confidence: number | null;
+  confidence_level: 'Low' | 'Moderate' | 'High' | null;
+  engine_name: string;
+  provider: 'detectra' | 'openai' | 'gemini';
+  model: string;
+  advisory_label: string;
+  explanation: string;
+  blocked: boolean;
+  manual_review_notice: boolean;
+  unavailable: boolean;
+}
+
+export interface PreVerifyImagesResponse {
+  allPassed: boolean;
+  blocked: boolean;
+  flaggedCount: number;
+  blockTitle?: string;
+  blockMessage?: string;
+  results: PreVerifyImageResult[];
 }
 
 export interface AdminReviewRecord {
@@ -187,8 +219,14 @@ export interface NotificationItem {
 
 export interface AIHealthStatus {
   mode: 'active' | 'not_configured';
-  provider: 'openai' | 'gemini';
+  provider: 'detectra' | 'openai' | 'gemini';
   model: string;
+  detectra?: {
+    available: boolean;
+    status: OpenAIReadinessStatus;
+    model: string;
+    message: string;
+  };
   openai: {
     available: boolean;
     status: OpenAIReadinessStatus;
@@ -207,6 +245,29 @@ export interface AIHealthStatus {
     provider: string;
     message: string;
   };
+}
+
+export interface AdminReportRow {
+  claim_code: string;
+  customer_name: string;
+  customer_email: string;
+  product_name: string;
+  product_category: string;
+  claim_amount: number;
+  claim_status: string;
+  overall_ai_assessment: string;
+  overall_confidence_score: number | null;
+  detection_engine: string;
+  detection_confidence_display: string;
+  openai_outputs: string;
+  admin_decision: string | null;
+  admin_remarks: string | null;
+  rejection_reason: string | null;
+  reviewed_at: string | null;
+  refund_status: string | null;
+  payment_refund_status: string;
+  is_demo: number;
+  created_at: string;
 }
 
 export interface DemoStatusResponse {

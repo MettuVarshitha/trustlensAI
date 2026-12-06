@@ -7,8 +7,12 @@ import { config } from '../config.ts';
 import { db, getSetting } from '../database/db.ts';
 import { requireAuth, requireRole } from '../middleware/auth.ts';
 import {
+  AI_GENERATED_BLOCK_MESSAGE,
+  AI_GENERATED_BLOCK_TITLE,
+  buildPreVerifySummary,
+  describeDetectionEngineFromRows,
   parseOpenAIAnalysisFromRow,
-  runImageDetection,
+  runBatchImageDetection,
   serializeOpenAIAnalysis,
   summarizeClaimAssessment,
   type ImageDetectionPayload,
@@ -173,7 +177,7 @@ router.get('/dashboard', async (req, res) => {
     )
     .all(customerId, demoFlag) as Array<{ status: string; count: number }>;
 
-  const recentClaims = db
+  const recentClaimsRaw = db
     .prepare(
       `SELECT c.id, c.claim_code, c.product_name, c.product_category, c.claim_amount,
               c.status, c.overall_ai_assessment, c.overall_confidence_score, c.is_demo, c.created_at,
@@ -184,7 +188,17 @@ router.get('/dashboard', async (req, res) => {
        ORDER BY c.created_at DESC
        LIMIT 8`
     )
-    .all(customerId, demoFlag);
+    .all(customerId, demoFlag) as Array<Record<string, unknown>>;
+
+  const recentClaims = recentClaimsRaw.map((c) => {
+    const detRows = db
+      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .all(Number(c.id)) as Array<Record<string, unknown>>;
+    return {
+      ...c,
+      detection_engine: describeDetectionEngineFromRows(detRows),
+    };
+  });
 
   res.json({
     stats: {
@@ -234,7 +248,7 @@ router.get('/claims', async (req, res) => {
     params.push(status);
   }
 
-  const claims = db
+  const claimsRaw = db
     .prepare(
       `SELECT c.id, c.claim_code, c.product_name, c.product_category, c.claim_amount,
               c.return_reason, c.status, c.overall_ai_assessment, c.overall_confidence_score,
@@ -245,7 +259,17 @@ router.get('/claims', async (req, res) => {
        WHERE ${clauses.join(' AND ')}
        ORDER BY c.created_at DESC`
     )
-    .all(...params);
+    .all(...params) as Array<Record<string, unknown>>;
+
+  const claims = claimsRaw.map((c) => {
+    const detRows = db
+      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .all(Number(c.id)) as Array<Record<string, unknown>>;
+    return {
+      ...c,
+      detection_engine: describeDetectionEngineFromRows(detRows),
+    };
+  });
 
   res.json({ claims });
 });
@@ -314,6 +338,89 @@ router.get('/claims/:id', async (req, res) => {
 
   res.json({ claim, images, reviews, refund });
 });
+
+router.post(
+  '/claims/verify-images',
+  upload.array('images', 4),
+  async (req, res) => {
+    const files = (req.files as Express.Multer.File[]) || [];
+    const cleanupFiles = () => {
+      for (const f of files) {
+        if (fs.existsSync(f.path)) {
+          try {
+            fs.unlinkSync(f.path);
+          } catch {
+            // ignore
+          }
+        }
+      }
+    };
+
+    try {
+      if (files.length === 0) {
+        res.status(400).json({ error: 'Please select at least one image to verify.' });
+        return;
+      }
+
+      const maxUploadMb =
+        config.dataBackend === 'supabase'
+          ? Number(await getSupabaseSetting('max_upload_mb', String(config.maxFileSizeMb))) || 10
+          : Number(getSetting('max_upload_mb', String(config.maxFileSizeMb))) || 10;
+      const maxUploadBytes = maxUploadMb * 1024 * 1024;
+      const totalRequestBytes = files.reduce((sum, f) => sum + f.size, 0);
+      if (totalRequestBytes > 50 * 1024 * 1024) {
+        res.status(413).json({
+          error: 'Total upload size exceeds the 50 MB maximum request limit.',
+        });
+        return;
+      }
+
+      const validatedMimeTypes: string[] = [];
+      for (const f of files) {
+        if (!fs.existsSync(f.path) || fs.statSync(f.path).size === 0) {
+          res.status(400).json({
+            error: `File "${f.originalname}" could not be read or was empty.`,
+          });
+          return;
+        }
+        if (f.size > maxUploadBytes) {
+          res.status(400).json({
+            error: `File "${f.originalname}" exceeds the ${maxUploadMb} MB per-image limit.`,
+          });
+          return;
+        }
+        const sig = validateImageSignature(f.path);
+        if (!sig.valid || !sig.detectedMime) {
+          res.status(400).json({
+            error: `File "${f.originalname}" failed image signature verification. Only valid JPG, PNG, and WEBP images are accepted.`,
+          });
+          return;
+        }
+        validatedMimeTypes.push(sig.detectedMime);
+      }
+
+      const detections = await runBatchImageDetection(
+        files.map((f, idx) => ({
+          imagePath: f.path,
+          mimeTypeHint: validatedMimeTypes[idx],
+        }))
+      );
+
+      res.json(
+        buildPreVerifySummary(
+          files.map((f) => f.originalname),
+          detections
+        )
+      );
+    } catch (err) {
+      res.status(500).json({
+        error: err instanceof Error ? err.message : 'Failed to verify uploaded images.',
+      });
+    } finally {
+      cleanupFiles();
+    }
+  }
+);
 
 router.post(
   '/claims',
@@ -433,6 +540,35 @@ router.post(
         validatedMimeTypes.push(sig.detectedMime);
       }
 
+      // Server-side enforcement BEFORE claim creation: Detectra v3 (primary) + fallback
+      const detectionOutputs = await runBatchImageDetection(
+        files.map((f, idx) => ({
+          imagePath: f.path,
+          mimeTypeHint: validatedMimeTypes[idx],
+        }))
+      );
+
+      const flaggedImages = detectionOutputs
+        .map((d, idx) => ({
+          index: idx,
+          filename: files[idx]?.originalname || `image-${idx + 1}`,
+          assessment: d.combined.combined_assessment,
+          confidence: d.combined.combined_confidence,
+          engine: d.openai.engine_name || 'Detectra v3',
+        }))
+        .filter((item) => item.assessment === 'Likely AI-Generated');
+
+      if (flaggedImages.length > 0) {
+        cleanupFiles();
+        res.status(422).json({
+          code: 'AI_GENERATED_IMAGE_DETECTED',
+          title: AI_GENERATED_BLOCK_TITLE,
+          error: AI_GENERATED_BLOCK_MESSAGE,
+          flaggedImages,
+        });
+        return;
+      }
+
       if (config.dataBackend === 'supabase') {
         const work = (async (): Promise<IdempotencyEntry> => {
           const result = await createCustomerClaimSupabase({
@@ -449,6 +585,7 @@ router.post(
             files,
             validatedMimeTypes,
             viewTypes,
+            precomputedDetections: detectionOutputs,
           });
           return {
             status: 201,
@@ -462,7 +599,7 @@ router.post(
         }
         try {
           const settled = await work;
-          if (idempotencyKey) {
+          if (idempotencyKey && settled.status === 201) {
             completedIdempotencyCache.set(idempotencyKey, settled);
           }
           res.status(settled.status).json(settled.body);
@@ -476,12 +613,13 @@ router.post(
 
       const demoFlag = req.user!.is_demo ? 1 : 0;
       const claimCode = generateClaimCode(demoFlag);
+      const summary = summarizeClaimAssessment(detectionOutputs);
       const insertClaim = db
         .prepare(
           `INSERT INTO claims (
             claim_code, customer_id, product_name, product_category, product_description,
-            purchase_date, return_reason, damage_description, claim_amount, status, overall_ai_assessment, is_demo
-          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'Submitted', 'Detection Unavailable', ?)`
+            purchase_date, return_reason, damage_description, claim_amount, status, overall_ai_assessment, overall_confidence_score, is_demo
+          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           claimCode,
@@ -493,27 +631,15 @@ router.post(
           String(return_reason).trim(),
           String(damage_description).trim(),
           numericAmount,
+          summary.nextClaimStatus,
+          summary.overallAssessment,
+          summary.overallConfidence,
           demoFlag
         );
 
       const claimId = Number(insertClaim.lastInsertRowid);
 
-      createNotification(
-        Number(req.user!.id),
-        claimId,
-        `Claim ${claimCode} Submitted`,
-        `Your return claim for "${String(product_name).trim()}" has been received and queued for AI verification.`,
-        'info',
-        demoFlag
-      );
-
-      db.prepare(
-        `UPDATE claims SET status = 'AI Verification Pending', updated_at = datetime('now') WHERE id = ?`
-      ).run(claimId);
-
       const allowedViews = new Set(['front', 'back', 'side', 'damaged']);
-      const detectionOutputs: ImageDetectionPayload[] = [];
-
       const insertImage = db.prepare(
         `INSERT INTO uploaded_images (claim_id, view_type, file_path, original_filename, mime_type, file_size, is_demo, supabase_storage_path)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
@@ -557,9 +683,8 @@ router.post(
           supabasePath
         );
         const imageId = Number(imgRes.lastInsertRowid);
-
-        const aiResult = await runImageDetection(file.path, validatedMimeTypes[i]);
-        detectionOutputs.push(aiResult);
+        const aiResult = detectionOutputs[i];
+        const isDetectra = aiResult.openai.provider === 'detectra';
 
         insertDetection.run(
           imageId,
@@ -568,10 +693,10 @@ router.post(
           aiResult.openai.assessment_label,
           null,
           serializeOpenAIAnalysis(aiResult.openai),
-          0,
-          null,
-          null,
-          null,
+          isDetectra && aiResult.openai.available ? 1 : 0,
+          isDetectra ? aiResult.openai.assessment_label : null,
+          isDetectra ? aiResult.combined.combined_confidence : null,
+          isDetectra ? aiResult.openai.explanation : null,
           aiResult.combined.combined_assessment,
           aiResult.combined.combined_confidence,
           aiResult.combined.decision_rule_notes,
@@ -580,24 +705,12 @@ router.post(
         );
       }
 
-      const summary = summarizeClaimAssessment(detectionOutputs);
-      db.prepare(
-        `UPDATE claims
-         SET status = ?, overall_ai_assessment = ?, overall_confidence_score = ?, updated_at = datetime('now')
-         WHERE id = ?`
-      ).run(
-        summary.nextClaimStatus,
-        summary.overallAssessment,
-        summary.overallConfidence,
-        claimId
-      );
-
       createNotification(
         Number(req.user!.id),
         claimId,
-        `AI Verification Update for ${claimCode}`,
-        `Automated inspection finished with status: ${summary.overallAssessment}. Claim is now ${summary.nextClaimStatus}.`,
-        summary.overallAssessment === 'Likely AI-Generated' ? 'warning' : 'info',
+        `Claim ${claimCode} Submitted`,
+        `Your return claim for "${String(product_name).trim()}" was submitted. Verification status: ${summary.overallAssessment} (${summary.nextClaimStatus}).`,
+        'info',
         demoFlag
       );
 
@@ -608,8 +721,20 @@ router.post(
       res.status(201).json({ claim: createdClaim, uploadedImages });
     } catch (err) {
       cleanupFiles();
+      const errObj = err as Error & {
+        status?: number;
+        code?: string;
+        title?: string;
+        flaggedImages?: unknown;
+      };
+      const status = typeof errObj?.status === 'number' ? errObj.status : 500;
       const message = err instanceof Error ? err.message : 'Failed to submit claim.';
-      res.status(500).json({ error: message });
+      res.status(status).json({
+        error: message,
+        ...(errObj?.code ? { code: errObj.code } : {}),
+        ...(errObj?.title ? { title: errObj.title } : {}),
+        ...(errObj?.flaggedImages ? { flaggedImages: errObj.flaggedImages } : {}),
+      });
     }
   }
 );
@@ -703,6 +828,34 @@ router.post(
         viewTypes = [];
       }
 
+      const newDetections: ImageDetectionPayload[] = await runBatchImageDetection(
+        files.map((f, idx) => ({
+          imagePath: f.path,
+          mimeTypeHint: validatedMimeTypes[idx],
+        }))
+      );
+
+      const flaggedImages = newDetections
+        .map((d, idx) => ({
+          index: idx,
+          filename: files[idx]?.originalname || `image-${idx + 1}`,
+          assessment: d.combined.combined_assessment,
+          confidence: d.combined.combined_confidence,
+          engine: d.openai.engine_name || 'Detectra v3',
+        }))
+        .filter((item) => item.assessment === 'Likely AI-Generated');
+
+      if (flaggedImages.length > 0) {
+        cleanupFiles();
+        res.status(422).json({
+          code: 'AI_GENERATED_IMAGE_DETECTED',
+          title: AI_GENERATED_BLOCK_TITLE,
+          error: AI_GENERATED_BLOCK_MESSAGE,
+          flaggedImages,
+        });
+        return;
+      }
+
       if (config.dataBackend === 'supabase') {
         const work = (async (): Promise<IdempotencyEntry> => {
           const result = await addCustomerClaimEvidenceSupabase({
@@ -714,6 +867,7 @@ router.post(
             files,
             validatedMimeTypes,
             viewTypes,
+            precomputedDetections: newDetections,
           });
           if (!result) {
             return {
@@ -775,7 +929,6 @@ router.post(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
 
-      const newDetections: ImageDetectionPayload[] = [];
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
         const rawView = String(viewTypes[i] || 'damaged').toLowerCase();
@@ -806,8 +959,8 @@ router.post(
           supabasePath
         );
         const imageId = Number(imgRes.lastInsertRowid);
-        const aiResult = await runImageDetection(f.path, validatedMimeTypes[i]);
-        newDetections.push(aiResult);
+        const aiResult = newDetections[i];
+        const isDetectra = aiResult.openai.provider === 'detectra';
 
         insertDetection.run(
           imageId,
@@ -816,10 +969,10 @@ router.post(
           aiResult.openai.assessment_label,
           null,
           serializeOpenAIAnalysis(aiResult.openai),
-          0,
-          null,
-          null,
-          null,
+          isDetectra && aiResult.openai.available ? 1 : 0,
+          isDetectra ? aiResult.openai.assessment_label : null,
+          isDetectra ? aiResult.combined.combined_confidence : null,
+          isDetectra ? aiResult.openai.explanation : null,
           aiResult.combined.combined_assessment,
           aiResult.combined.combined_confidence,
           aiResult.combined.decision_rule_notes,
@@ -857,7 +1010,19 @@ router.post(
       });
     } catch (err) {
       cleanupFiles();
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Upload failed.' });
+      const errObj = err as Error & {
+        status?: number;
+        code?: string;
+        title?: string;
+        flaggedImages?: unknown;
+      };
+      const status = typeof errObj?.status === 'number' ? errObj.status : 500;
+      res.status(status).json({
+        error: err instanceof Error ? err.message : 'Upload failed.',
+        ...(errObj?.code ? { code: errObj.code } : {}),
+        ...(errObj?.title ? { title: errObj.title } : {}),
+        ...(errObj?.flaggedImages ? { flaggedImages: errObj.flaggedImages } : {}),
+      });
     }
   }
 );

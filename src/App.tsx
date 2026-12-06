@@ -138,15 +138,15 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="min-h-screen bg-[#070412] flex flex-col items-center justify-center gap-4 px-4">
-        <div className="w-13 h-13 rounded-2xl bg-gradient-to-br from-violet-600/35 via-purple-600/25 to-fuchsia-600/20 border border-purple-400/40 flex items-center justify-center shadow-[0_0_40px_-6px_rgba(147,51,234,0.75)]">
-          <div className="w-5 h-5 rounded-full border-2 border-purple-300/25 border-t-purple-300 animate-spin" />
+      <div className="min-h-screen bg-[#F8FAFC] flex flex-col items-center justify-center gap-4 px-4">
+        <div className="w-12 h-12 rounded-2xl bg-white border border-slate-200 flex items-center justify-center shadow-sm">
+          <div className="w-5 h-5 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" />
         </div>
         <div className="text-center space-y-1">
-          <div className="font-display text-sm font-semibold text-white tracking-tight">
+          <div className="font-display text-sm font-semibold text-slate-900 tracking-tight">
             TrustLens AI
           </div>
-          <div className="text-xs text-purple-200/70">Initializing verification workspace...</div>
+          <div className="text-xs text-slate-500">Initializing verification workspace...</div>
         </div>
       </div>
     );

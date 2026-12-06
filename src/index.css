@@ -1,35 +1,33 @@
 @import "tailwindcss";
-@custom-variant dark (&:where(.dark, .dark *));
 
 @layer base {
   :root {
     --font-display: 'Plus Jakarta Sans', system-ui, sans-serif;
     --font-sans: 'DM Sans', system-ui, sans-serif;
     --font-mono: 'JetBrains Mono', ui-monospace, monospace;
-    --tl-bg-canvas: #070412;
-    --tl-bg-sidebar: rgba(12, 7, 28, 0.88);
-    --tl-glass-border: rgba(167, 139, 250, 0.17);
-    --tl-glass-border-hover: rgba(192, 132, 252, 0.42);
-    --tl-text-primary: #F8F7FF;
-    --tl-text-lavender: #DDD6FE;
-    --tl-text-muted: #9D8EC4;
+    --tl-bg-canvas: #F8FAFC;
+    --tl-bg-card: #FFFFFF;
+    --tl-border: #E2E8F0;
+    --tl-border-strong: #CBD5E1;
+    --tl-text-primary: #0F172A;
+    --tl-text-secondary: #334155;
+    --tl-text-muted: #64748B;
+    --tl-accent: #2563EB;
+    --tl-accent-hover: #1D4ED8;
   }
 
   html {
-    background-color: #070412;
-    color-scheme: dark;
+    background-color: #F8FAFC;
+    color-scheme: light;
+    overflow-x: hidden;
   }
 
   body {
     font-family: var(--font-sans);
-    background-color: #070412;
-    background-image:
-      radial-gradient(ellipse 75% 50% at 15% -10%, rgba(139, 92, 246, 0.24), transparent 65%),
-      radial-gradient(ellipse 65% 48% at 88% 4%, rgba(168, 85, 247, 0.19), transparent 62%),
-      radial-gradient(ellipse 60% 45% at 50% 105%, rgba(109, 40, 217, 0.16), transparent 70%);
-    background-attachment: fixed;
-    color: #F8F7FF;
-    letter-spacing: 0.005em;
+    background-color: #F8FAFC;
+    color: #0F172A;
+    letter-spacing: 0.002em;
+    overflow-x: hidden;
   }
 
   h1, h2, h3, h4, .font-display {
@@ -46,7 +44,7 @@
   input:focus-visible,
   select:focus-visible,
   textarea:focus-visible {
-    outline: 2px solid rgba(168, 85, 247, 0.85);
+    outline: 2px solid #2563EB;
     outline-offset: 2px;
   }
 }
@@ -56,171 +54,143 @@
 }
 
 /* ==========================================================================
-   TrustLens AI — Dark Purple Glassmorphism Design System
+   TrustLens AI — Natural Professional Light Design System
    ========================================================================== */
 
 .tl-glass-sidebar {
-  background: linear-gradient(180deg, rgba(16, 9, 36, 0.92) 0%, rgba(10, 6, 24, 0.95) 100%);
-  backdrop-filter: blur(24px) saturate(150%);
-  -webkit-backdrop-filter: blur(24px) saturate(150%);
-  border-right: 1px solid rgba(167, 139, 250, 0.14);
-  box-shadow: 12px 0 40px -24px rgba(88, 28, 135, 0.45);
+  background: #FFFFFF;
+  border-right: 1px solid #E2E8F0;
+  box-shadow: 2px 0 12px -4px rgba(15, 23, 42, 0.05);
 }
 
 .tl-glass-header {
-  background: rgba(11, 6, 26, 0.72);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  border-bottom: 1px solid rgba(167, 139, 250, 0.14);
+  background: rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid #E2E8F0;
 }
 
 .tl-card {
-  background: linear-gradient(155deg, rgba(30, 17, 62, 0.62) 0%, rgba(15, 9, 34, 0.78) 100%);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(167, 139, 250, 0.16);
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
   box-shadow:
-    inset 0 1px 0 rgba(233, 213, 255, 0.11),
-    0 18px 42px -22px rgba(76, 29, 149, 0.5),
-    0 4px 16px -6px rgba(4, 2, 12, 0.75);
+    0 1px 3px rgba(15, 23, 42, 0.05),
+    0 4px 12px -4px rgba(15, 23, 42, 0.04);
 }
 
 .tl-card-interactive {
-  background: linear-gradient(155deg, rgba(30, 17, 62, 0.62) 0%, rgba(15, 9, 34, 0.78) 100%);
-  backdrop-filter: blur(18px) saturate(145%);
-  -webkit-backdrop-filter: blur(18px) saturate(145%);
-  border: 1px solid rgba(167, 139, 250, 0.16);
+  background: #FFFFFF;
+  border: 1px solid #E2E8F0;
   box-shadow:
-    inset 0 1px 0 rgba(233, 213, 255, 0.11),
-    0 18px 42px -22px rgba(76, 29, 149, 0.5),
-    0 4px 16px -6px rgba(4, 2, 12, 0.75);
+    0 1px 3px rgba(15, 23, 42, 0.05),
+    0 4px 12px -4px rgba(15, 23, 42, 0.04);
   transition:
-    border-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    transform 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 200ms cubic-bezier(0.16, 1, 0.3, 1),
-    background 200ms ease;
+    border-color 180ms ease,
+    transform 180ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 180ms ease;
 }
 
 .tl-card-interactive:hover {
-  border-color: rgba(192, 132, 252, 0.44);
-  transform: translateY(-2px);
+  border-color: #CBD5E1;
+  transform: translateY(-1px);
   box-shadow:
-    inset 0 1px 0 rgba(243, 232, 255, 0.16),
-    0 22px 48px -18px rgba(139, 92, 246, 0.48),
-    0 0 0 1px rgba(168, 85, 247, 0.12);
+    0 4px 10px -2px rgba(15, 23, 42, 0.07),
+    0 10px 24px -8px rgba(15, 23, 42, 0.08);
 }
 
 .tl-surface-inset {
-  background: linear-gradient(180deg, rgba(13, 7, 30, 0.72) 0%, rgba(9, 5, 22, 0.82) 100%);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(167, 139, 250, 0.14);
-  box-shadow: inset 0 1px 0 rgba(216, 180, 254, 0.05);
+  background: #F8FAFC;
+  border: 1px solid #E2E8F0;
 }
 
 .tl-input {
-  background: rgba(11, 6, 26, 0.78);
-  border: 1px solid rgba(167, 139, 250, 0.2);
-  color: #F8F7FF;
-  transition: border-color 160ms ease, box-shadow 160ms ease, background-color 160ms ease;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #0F172A;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 
 .tl-input::placeholder {
-  color: #8475A8;
+  color: #94A3B8;
 }
 
 .tl-input:hover:not(:disabled) {
-  border-color: rgba(192, 132, 252, 0.38);
+  border-color: #94A3B8;
 }
 
 .tl-input:focus {
-  border-color: rgba(168, 85, 247, 0.85);
-  box-shadow: 0 0 0 3px rgba(168, 85, 247, 0.22), 0 0 18px -4px rgba(139, 92, 246, 0.35);
-  background: rgba(14, 8, 32, 0.94);
+  border-color: #2563EB;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.14);
+  background: #FFFFFF;
   outline: none;
 }
 
 .tl-input option {
-  background-color: #120928;
-  color: #F8F7FF;
+  background-color: #FFFFFF;
+  color: #0F172A;
 }
 
 .tl-btn-primary {
-  background: linear-gradient(135deg, #7C3AED 0%, #9333EA 54%, #A855F7 100%);
+  background: #2563EB;
   color: #FFFFFF;
-  border: 1px solid rgba(216, 180, 254, 0.28);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.24),
-    0 10px 26px -8px rgba(147, 51, 234, 0.72);
+  border: 1px solid #1D4ED8;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
   transition:
-    filter 170ms ease,
-    transform 170ms cubic-bezier(0.16, 1, 0.3, 1),
-    box-shadow 170ms ease;
+    background-color 150ms ease,
+    border-color 150ms ease,
+    box-shadow 150ms ease;
 }
 
 .tl-btn-primary:hover:not(:disabled) {
-  filter: brightness(1.09);
-  transform: translateY(-1px);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.3),
-    0 14px 32px -6px rgba(168, 85, 247, 0.85),
-    0 0 22px -4px rgba(147, 51, 234, 0.55);
+  background: #1D4ED8;
+  border-color: #1E40AF;
+  box-shadow: 0 4px 12px -4px rgba(37, 99, 235, 0.35);
 }
 
 .tl-btn-primary:active:not(:disabled) {
-  transform: translateY(0);
+  background: #1E40AF;
 }
 
 .tl-btn-secondary {
-  background: rgba(25, 14, 52, 0.72);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(167, 139, 250, 0.22);
-  color: #E9D5FF;
+  background: #FFFFFF;
+  border: 1px solid #CBD5E1;
+  color: #334155;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
   transition:
-    border-color 160ms ease,
-    background-color 160ms ease,
-    color 160ms ease,
-    box-shadow 160ms ease;
+    border-color 150ms ease,
+    background-color 150ms ease,
+    color 150ms ease;
 }
 
 .tl-btn-secondary:hover:not(:disabled) {
-  border-color: rgba(192, 132, 252, 0.52);
-  background: rgba(42, 22, 82, 0.78);
-  color: #FFFFFF;
-  box-shadow: 0 8px 22px -10px rgba(139, 92, 246, 0.5);
+  border-color: #94A3B8;
+  background: #F1F5F9;
+  color: #0F172A;
 }
 
-/* Active sidebar item luminous violet pill */
 .tl-nav-active {
-  background: linear-gradient(135deg, rgba(124, 58, 237, 0.32) 0%, rgba(168, 85, 247, 0.16) 100%);
-  border: 1px solid rgba(192, 132, 252, 0.36);
-  color: #FFFFFF;
-  box-shadow:
-    inset 0 1px 0 rgba(233, 213, 255, 0.18),
-    0 8px 24px -12px rgba(147, 51, 234, 0.75);
+  background: #EFF6FF;
+  border: 1px solid #BFDBFE;
+  color: #1D4ED8;
 }
 
-/* Abstract AI forensic micro-grid + subtle violet node pattern */
 .tl-forensic-grid {
   background-image:
-    radial-gradient(circle at 1px 1px, rgba(192, 132, 252, 0.16) 1px, transparent 0),
-    linear-gradient(to right, rgba(139, 92, 246, 0.06) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(139, 92, 246, 0.06) 1px, transparent 1px);
-  background-size: 32px 32px, 32px 32px, 32px 32px;
+    linear-gradient(to right, rgba(148, 163, 184, 0.12) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(148, 163, 184, 0.12) 1px, transparent 1px);
+  background-size: 32px 32px;
 }
 
-/* Table header deep purple translucent strip */
 .tl-table-head {
-  background: rgba(16, 9, 36, 0.65);
-  border-bottom: 1px solid rgba(167, 139, 250, 0.14);
+  background: #F8FAFC;
+  border-bottom: 1px solid #E2E8F0;
 }
 
-/* Smooth page enter transition (compositor-only) */
+/* Smooth page enter transition */
 @keyframes tl-page-fade-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -229,61 +199,33 @@
 }
 
 .tl-page-enter {
-  animation: tl-page-fade-in 220ms cubic-bezier(0.16, 1, 0.3, 1) both;
-}
-
-/* Compositor-only optical scan line for active AI verification states */
-@keyframes tl-scan-sweep {
-  0% {
-    transform: translateY(-100%);
-    opacity: 0;
-  }
-  15% {
-    opacity: 0.95;
-  }
-  85% {
-    opacity: 0.95;
-  }
-  100% {
-    transform: translateY(420%);
-    opacity: 0;
-  }
-}
-
-.tl-scan-line {
-  animation: tl-scan-sweep 2.5s cubic-bezier(0.4, 0, 0.2, 1) infinite;
-  will-change: transform, opacity;
+  animation: tl-page-fade-in 180ms cubic-bezier(0.16, 1, 0.3, 1) both;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .tl-scan-line {
-    animation: none;
-    display: none;
-  }
   .tl-page-enter {
     animation: none;
   }
-  .tl-card-interactive:hover,
-  .tl-btn-primary:hover:not(:disabled) {
+  .tl-card-interactive:hover {
     transform: none;
   }
 }
 
-/* Purple-tinted dark scrollbar */
+/* Subtle light scrollbar */
 ::-webkit-scrollbar {
   width: 7px;
   height: 7px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #070412;
+  background: #F1F5F9;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(139, 92, 246, 0.28);
+  background: #CBD5E1;
   border-radius: 6px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(168, 85, 247, 0.48);
+  background: #94A3B8;
 }

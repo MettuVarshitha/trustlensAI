@@ -54,7 +54,7 @@ export function CustomerNotificationsView({
       <EmptyState
         icon={Bell}
         title="No notifications yet"
-        description="Updates on claim submissions, AI verification, admin reviews, and refunds will appear here."
+        description="Updates on claim submissions, verification results, admin reviews, and refunds will appear here."
       />
     );
   }
@@ -63,34 +63,34 @@ export function CustomerNotificationsView({
 
   return (
     <div className="space-y-4 max-w-4xl">
-      <div className="tl-card rounded-2xl px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
+      <div className="tl-card rounded-2xl px-4 sm:px-5 py-3.5 flex flex-wrap items-center justify-between gap-4">
         <div className="flex items-center gap-2.5 text-xs">
-          <Bell className="w-4 h-4 text-violet-400" />
-          <span className="font-medium text-slate-200">
+          <Bell className="w-4 h-4 text-blue-600" />
+          <span className="font-medium text-slate-900">
             {unreadCount} unread notification{unreadCount === 1 ? '' : 's'}
           </span>
-          <span className="text-slate-600">·</span>
-          <span className="text-slate-400 font-mono-tabular">{items.length} total</span>
+          <span className="text-slate-300">·</span>
+          <span className="text-slate-500 font-mono-tabular">{items.length} total</span>
         </div>
         {unreadCount > 0 && (
           <button
             type="button"
             onClick={markAllRead}
-            className="tl-btn-secondary inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+            className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
           >
-            <CheckCheck className="w-3.5 h-3.5 text-violet-300" />
+            <CheckCheck className="w-3.5 h-3.5 text-blue-600" />
             <span>Mark all read</span>
           </button>
         )}
       </div>
 
-      <div className="tl-card rounded-2xl divide-y divide-purple-400/12 overflow-hidden">
+      <div className="tl-card rounded-2xl divide-y divide-slate-200 overflow-hidden">
         {items.map((n) => {
           const iconMap = {
-            success: { Icon: CheckCircle2, cls: 'text-emerald-300 bg-emerald-500/12 border-emerald-500/25' },
-            warning: { Icon: AlertTriangle, cls: 'text-amber-300 bg-amber-500/12 border-amber-500/25' },
-            error: { Icon: XCircle, cls: 'text-rose-300 bg-rose-500/12 border-rose-500/25' },
-            info: { Icon: Bell, cls: 'text-violet-300 bg-violet-500/12 border-violet-500/25' },
+            success: { Icon: CheckCircle2, cls: 'text-emerald-600 bg-emerald-50 border-emerald-200' },
+            warning: { Icon: AlertTriangle, cls: 'text-amber-600 bg-amber-50 border-amber-200' },
+            error: { Icon: XCircle, cls: 'text-rose-600 bg-rose-50 border-rose-200' },
+            info: { Icon: Bell, cls: 'text-blue-600 bg-blue-50 border-blue-200' },
           };
           const style = iconMap[n.type] || iconMap.info;
           const Icon = style.Icon;
@@ -98,40 +98,40 @@ export function CustomerNotificationsView({
           return (
             <div
               key={n.id}
-              className={`p-4 sm:p-5 flex flex-wrap items-start justify-between gap-4 transition-colors hover:bg-purple-500/[0.06] ${
-                n.is_read === 0 ? 'bg-purple-500/[0.06]' : ''
+              className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-start justify-between gap-4 transition-colors hover:bg-slate-50 ${
+                n.is_read === 0 ? 'bg-blue-50/40' : ''
               }`}
             >
-              <div className="flex items-start gap-3.5 flex-1 min-w-[240px]">
+              <div className="flex items-start gap-3.5 flex-1 min-w-0">
                 <div
                   className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 mt-0.5 ${style.cls}`}
                 >
                   <Icon className="w-4 h-4" />
                 </div>
                 <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-100">
+                  <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
                     <span>{n.title}</span>
                     {n.is_read === 0 && (
-                      <span className="text-[10px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-violet-500/20 border border-violet-500/35 text-violet-200">
+                      <span className="text-[10px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700">
                         UNREAD
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">{n.message}</p>
-                  <div className="text-[11px] font-mono-tabular text-slate-500 pt-0.5">
+                  <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
+                  <div className="text-[11px] font-mono-tabular text-slate-400 pt-0.5">
                     {formatDateTime(n.created_at)}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
                 {n.claim_id && (
                   <button
                     type="button"
                     onClick={() => onInspectClaim(n.claim_id!)}
-                    className="tl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer"
+                    className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
                   >
-                    <ExternalLink className="w-3.5 h-3.5 text-violet-300" />
+                    <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
                     <span>Open Claim</span>
                   </button>
                 )}
@@ -139,7 +139,7 @@ export function CustomerNotificationsView({
                   <button
                     type="button"
                     onClick={() => markRead(n.id)}
-                    className="px-3 py-1.5 rounded-lg bg-slate-800/80 hover:bg-slate-700/80 border border-slate-700/60 text-xs font-medium text-slate-300 hover:text-white transition-colors cursor-pointer"
+                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
                   >
                     Mark read
                   </button>

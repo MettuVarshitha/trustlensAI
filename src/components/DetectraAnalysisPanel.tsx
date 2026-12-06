@@ -83,21 +83,21 @@ export function DetectraAnalysisPanel({
     if (!result) return null;
     if (result.advisoryBand === 'low_ai_signal') {
       return {
-        badge: 'text-emerald-300 bg-emerald-500/12 border-emerald-500/30',
-        bar: 'bg-gradient-to-r from-emerald-500 to-teal-400',
+        badge: 'text-emerald-700 bg-emerald-50 border-emerald-200',
+        bar: 'bg-emerald-500',
         Icon: CheckCircle2,
       };
     }
     if (result.advisoryBand === 'elevated_ai_signal') {
       return {
-        badge: 'text-rose-300 bg-rose-500/12 border-rose-500/30',
-        bar: 'bg-gradient-to-r from-rose-500 to-fuchsia-500',
+        badge: 'text-rose-700 bg-rose-50 border-rose-200',
+        bar: 'bg-rose-500',
         Icon: ShieldAlert,
       };
     }
     return {
-      badge: 'text-amber-300 bg-amber-500/12 border-amber-500/30',
-      bar: 'bg-gradient-to-r from-amber-500 to-orange-400',
+      badge: 'text-amber-800 bg-amber-50 border-amber-200',
+      bar: 'bg-amber-500',
       Icon: AlertTriangle,
     };
   })();
@@ -117,23 +117,23 @@ export function DetectraAnalysisPanel({
     result && result.score !== null ? Math.min(100, Math.max(0, result.score * 100)) : null;
 
   return (
-    <div className="rounded-xl border border-purple-400/18 bg-[#120A26]/75 backdrop-blur-md p-3.5 space-y-2.5 text-xs">
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-purple-100">
-            <Cpu className="w-3.5 h-3.5 text-purple-300 shrink-0" />
+          <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
+            <Cpu className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <span>{DETECTRA_MODEL_DISPLAY_NAME}</span>
           </span>
-          <span className="text-[10px] font-mono-tabular uppercase tracking-wide px-1.5 py-0.5 rounded bg-purple-500/15 border border-purple-400/25 text-purple-200">
-            On-Device Testing
+          <span className="text-[10px] font-mono-tabular uppercase tracking-wide px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700 font-semibold">
+            On-Device Engine
           </span>
           {providerBadge && (
-            <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-[#0B061A]/90 border border-purple-400/20 text-purple-200/80">
+            <span className="text-[10px] font-mono-tabular px-1.5 py-0.5 rounded bg-white border border-slate-200 text-slate-600">
               {providerBadge}
             </span>
           )}
           {result?.inferenceMs !== null && result?.inferenceMs !== undefined && (
-            <span className="text-[10px] font-mono-tabular text-purple-200/60">
+            <span className="text-[10px] font-mono-tabular text-slate-500">
               {result.inferenceMs} ms
             </span>
           )}
@@ -143,23 +143,23 @@ export function DetectraAnalysisPanel({
           type="button"
           disabled={running}
           onClick={() => runCheck(Boolean(result))}
-          className="tl-btn-secondary inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50"
+          className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50"
         >
           {running ? (
             <>
-              <RefreshCw className="w-3 h-3 animate-spin text-purple-300" />
+              <RefreshCw className="w-3 h-3 animate-spin text-blue-600" />
               <span>
                 {runtime.status === 'loading' ? 'Loading model...' : 'Running inference...'}
               </span>
             </>
           ) : result ? (
             <>
-              <RefreshCw className="w-3 h-3 text-purple-300" />
+              <RefreshCw className="w-3 h-3 text-blue-600" />
               <span>Re-run Detectra</span>
             </>
           ) : (
             <>
-              <Play className="w-3 h-3 text-purple-300" />
+              <Play className="w-3 h-3 text-blue-600" />
               <span>Run Detectra v3</span>
             </>
           )}
@@ -167,19 +167,18 @@ export function DetectraAnalysisPanel({
       </div>
 
       {!result && !running && (
-        <p className="text-[11px] text-purple-200/65 leading-relaxed">
-          Runs locally in your browser using ONNX Runtime Web (WebGPU with WASM fallback) alongside
-          OpenAI/Gemini visual analysis. Model loads on demand (~43.7 MB local asset).
+        <p className="text-[11px] text-slate-600 leading-relaxed">
+          Runs locally in your browser using ONNX Runtime Web (WebGPU with WASM fallback) matching the backend Detectra v3 model (~43.7 MB local asset).
         </p>
       )}
 
       {running && !result && (
-        <div className="flex items-center gap-2 text-[11px] text-purple-200/80 py-1">
-          <RefreshCw className="w-3.5 h-3.5 animate-spin text-purple-300 shrink-0" />
+        <div className="flex items-center gap-2 text-[11px] text-slate-700 py-1">
+          <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600 shrink-0" />
           <span>
             {runtime.status === 'loading'
               ? 'Loading local Detectra v3 ONNX model and initializing runtime...'
-              : 'Preprocessing (440px bilinear → 384×384 crop) and running on-device inference...'}
+              : 'Preprocessing (440px bilinear -> 384x384 crop) and running on-device inference...'}
           </span>
         </div>
       )}
@@ -195,7 +194,7 @@ export function DetectraAnalysisPanel({
                 <span>{result.advisoryLabel}</span>
               </span>
               {result.status === 'failed' && (
-                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-500/35 bg-rose-500/12 text-rose-200 text-[10px] font-semibold">
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-rose-700 text-[10px] font-semibold">
                   Model / Inference Error
                 </span>
               )}
@@ -203,16 +202,16 @@ export function DetectraAnalysisPanel({
 
             {result.score !== null && result.logit !== null && (
               <div className="flex flex-wrap items-center gap-3 font-mono-tabular text-[11px]">
-                <span className="text-purple-100 font-semibold">
+                <span className="text-slate-900 font-semibold">
                   Score: {(result.score * 100).toFixed(1)}%{' '}
-                  <span className="text-purple-200/60 font-normal">
+                  <span className="text-slate-500 font-normal">
                     ({result.score.toFixed(4)})
                   </span>
                 </span>
-                <span className="text-purple-200/70">Logit: {result.logit.toFixed(3)}</span>
+                <span className="text-slate-600">Logit: {result.logit.toFixed(3)}</span>
                 {result.imageDimensions && (
-                  <span className="text-purple-200/55">
-                    {result.imageDimensions.width}×{result.imageDimensions.height}
+                  <span className="text-slate-500">
+                    {result.imageDimensions.width}x{result.imageDimensions.height}
                   </span>
                 )}
               </div>
@@ -221,23 +220,23 @@ export function DetectraAnalysisPanel({
 
           {scorePct !== null && (
             <div className="space-y-1">
-              <div className="relative w-full h-2 rounded-full bg-[#080414] border border-purple-400/20 overflow-hidden">
+              <div className="relative w-full h-2 rounded-full bg-slate-200 overflow-hidden">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${bandStyle.bar}`}
                   style={{ width: `${scorePct}%` }}
                 />
                 <div
-                  className="absolute top-0 bottom-0 w-px bg-purple-200/35"
+                  className="absolute top-0 bottom-0 w-px bg-slate-400"
                   style={{ left: '35%' }}
                   title="0.35 Low / Uncertain boundary"
                 />
                 <div
-                  className="absolute top-0 bottom-0 w-px bg-purple-200/35"
+                  className="absolute top-0 bottom-0 w-px bg-slate-400"
                   style={{ left: '65%' }}
                   title="0.65 Uncertain / Elevated boundary"
                 />
               </div>
-              <div className="flex items-center justify-between text-[10px] font-mono-tabular text-purple-200/50">
+              <div className="flex items-center justify-between text-[10px] font-mono-tabular text-slate-500">
                 <span>0.00 Low</span>
                 <span>0.35 – 0.65 Manual Review</span>
                 <span>1.00 Elevated</span>
@@ -248,18 +247,18 @@ export function DetectraAnalysisPanel({
           <p
             className={`text-[11px] leading-relaxed ${
               result.status === 'failed'
-                ? 'text-rose-200 bg-rose-500/10 border border-rose-500/25 rounded-lg px-2.5 py-2'
-                : 'text-purple-100/85'
+                ? 'text-rose-800 bg-rose-50 border border-rose-200 rounded-lg px-2.5 py-2'
+                : 'text-slate-700'
             }`}
           >
             {result.summary}
           </p>
 
           {result.note && result.status === 'completed' && (
-            <p className="text-[11px] text-purple-200/65 leading-relaxed">{result.note}</p>
+            <p className="text-[11px] text-slate-600 leading-relaxed">{result.note}</p>
           )}
 
-          <p className="text-[10px] text-purple-200/55 leading-relaxed border-t border-purple-400/12 pt-2">
+          <p className="text-[10px] text-slate-500 leading-relaxed border-t border-slate-200 pt-2">
             {result.limitations}
           </p>
         </div>

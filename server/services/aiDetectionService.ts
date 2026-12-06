@@ -5,8 +5,14 @@ import path from 'path';
 import OpenAI from 'openai';
 import { GoogleGenAI, ThinkingLevel, Type } from '@google/genai';
 import { config } from '../config.ts';
+import {
+  checkDetectraBackendReady,
+  DETECTRA_BACKEND_MODEL_NAME,
+  runDetectraBackendInference,
+  type DetectraBackendInferenceResult,
+} from './detectraBackendService.ts';
 
-export type VisionProviderName = 'openai' | 'gemini';
+export type VisionProviderName = 'detectra' | 'openai' | 'gemini';
 
 export type OpenAIReadinessStatus =
   | 'ready'
@@ -46,6 +52,7 @@ export interface AIHealthResponse {
   mode: 'active' | 'not_configured';
   provider: VisionProviderName;
   model: string;
+  detectra: OpenAIModelStatus;
   openai: OpenAIModelStatus;
   gemini: OpenAIModelStatus;
   forensic_detector?: ForensicDetectorStatus;
@@ -76,6 +83,7 @@ export interface ProviderComparisonResult {
 
 export interface OpenAIImageAnalysis {
   provider: VisionProviderName;
+  engine_name?: string;
   model: string;
   available: boolean;
   status: OpenAIReadinessStatus;
@@ -86,6 +94,10 @@ export interface OpenAIImageAnalysis {
   visual_indicators?: string[];
   genuine_indicators?: string[];
   confidence?: VisionSignalLevel | null;
+  detectra_score?: number | null;
+  detectra_logit?: number | null;
+  detectra_band?: 'low_ai_signal' | 'uncertain_manual_review' | 'elevated_ai_signal' | null;
+  inference_ms?: number | null;
   explanation: string;
   observations: string[];
   confidence_level: 'Low' | 'Moderate' | 'High' | null;
@@ -94,6 +106,7 @@ export interface OpenAIImageAnalysis {
   fallback_from?: string | null;
   error_message?: string | null;
   provider_results?: {
+    detectra?: ProviderComparisonResult | null;
     openai?: ProviderComparisonResult | null;
     gemini?: ProviderComparisonResult | null;
   } | null;
@@ -110,11 +123,6 @@ export interface ImageDetectionPayload {
   };
 }
 
-/**
- * Pluggable image detector provider interface designed so a dedicated forensic
- * AI-image classifier (e.g. calibrated ViT/CNN/spectral detector endpoint) can
- * run alongside or ahead of Vision models without changing routes or storage.
- */
 export interface ImageDetectorProvider {
   readonly id: string;
   readonly name: string;
@@ -367,7 +375,151 @@ function mapAssessmentToCombined(category: OpenAIAssessmentCategory): CombinedAs
 }
 
 function providerDisplayName(provider: VisionProviderName): string {
+  if (provider === 'detectra') return 'Detectra v3';
   return provider === 'gemini' ? 'Gemini Vision' : 'OpenAI Vision';
+}
+
+function buildDetectraPayload(
+  imagePath: string,
+  det: DetectraBackendInferenceResult
+): ImageDetectionPayload {
+  const score = det.score;
+  const logit = det.logit;
+  const band = det.advisoryBand || 'uncertain_manual_review';
+
+  let assessment: OpenAIAssessmentCategory = 'inconclusive';
+  let combinedAssessment: CombinedAssessmentLabel = 'Uncertain – Manual Review Required';
+  let imageClassification: StructuredImageClassification = 'Uncertain – Manual Review Required';
+  let aiSignalLevel: VisionSignalLevel = 'Medium';
+  let confidence: VisionSignalLevel = 'Low';
+  let confidenceLevel: 'Low' | 'Moderate' | 'High' = 'Low';
+  let combinedConfidence: number | null = null;
+  let explanation = '';
+
+  if (det.status === 'completed' && score !== null) {
+    const pctAi = (score * 100).toFixed(1);
+    const pctGenuine = ((1 - score) * 100).toFixed(1);
+
+    if (band === 'elevated_ai_signal') {
+      assessment = 'ai_generated';
+      combinedAssessment = 'Likely AI-Generated';
+      imageClassification = 'Likely AI-Generated';
+      aiSignalLevel = 'High';
+      confidence = score >= 0.85 ? 'High' : 'Medium';
+      confidenceLevel = score >= 0.85 ? 'High' : 'Moderate';
+      combinedConfidence = Number(score.toFixed(4));
+      explanation = `Detectra v3 measured an elevated AI-generation signal of ${pctAi}% (logit ${logit?.toFixed(3) ?? 'n/a'}). Image exhibits strong synthetic patterns and should not be accepted as a genuine product photo without manual verification.`;
+    } else if (band === 'low_ai_signal') {
+      assessment = 'photographic';
+      combinedAssessment = 'Likely Genuine';
+      imageClassification = 'Likely Genuine Photograph';
+      aiSignalLevel = 'Low';
+      confidence = score <= 0.15 ? 'High' : 'Medium';
+      confidenceLevel = score <= 0.15 ? 'High' : 'Moderate';
+      combinedConfidence = Number((1 - score).toFixed(4));
+      explanation = `Detectra v3 measured a low AI-generation signal of ${pctAi}% (genuine photographic confidence ${pctGenuine}%, logit ${logit?.toFixed(3) ?? 'n/a'}). No synthetic generation threshold exceeded.`;
+    } else {
+      assessment = 'inconclusive';
+      combinedAssessment = 'Uncertain – Manual Review Required';
+      imageClassification = 'Uncertain – Manual Review Required';
+      aiSignalLevel = 'Medium';
+      confidence = 'Low';
+      confidenceLevel = 'Low';
+      combinedConfidence = Number(Math.max(score, 1 - score).toFixed(4));
+      explanation = `Detectra v3 measured an intermediate AI signal of ${pctAi}% (0.35–0.65 uncertain range, logit ${logit?.toFixed(3) ?? 'n/a'}). Routed to manual administrator review.`;
+    }
+  } else {
+    explanation =
+      det.errorMessage ||
+      'Detectra v3 could not conclusively evaluate this image due to insufficient resolution; routed to manual administrator review.';
+  }
+
+  const observations: string[] = [];
+  if (score !== null && logit !== null) {
+    observations.push(
+      `[Detectra v3 Neural Score] AI Probability ${(score * 100).toFixed(1)}% · Genuine Confidence ${((1 - score) * 100).toFixed(1)}% · Logit ${logit.toFixed(3)}`
+    );
+  }
+  if (det.imageDimensions) {
+    observations.push(
+      `[Image Geometry] Decoded ${det.imageDimensions.width}×${det.imageDimensions.height} px · 384×384 center-crop tensor inference (${det.inferenceMs} ms)`
+    );
+  }
+  if (det.errorMessage) {
+    observations.push(`[Detectra Note] ${det.errorMessage}`);
+  }
+
+  const confidenceDescription =
+    score !== null
+      ? `${confidenceLevel} — Detectra v3 calibrated score: ${(score * 100).toFixed(1)}% AI signal (${((1 - score) * 100).toFixed(1)}% genuine confidence).`
+      : 'Low — Insufficient image dimensions for reliable neural inference.';
+
+  const analysis: OpenAIImageAnalysis = {
+    provider: 'detectra',
+    engine_name: 'Detectra v3',
+    model: DETECTRA_BACKEND_MODEL_NAME,
+    available: true,
+    status: 'ready',
+    assessment,
+    assessment_label: det.advisoryLabel,
+    image_classification: imageClassification,
+    ai_signal_level: aiSignalLevel,
+    visual_indicators:
+      band === 'elevated_ai_signal' && score !== null
+        ? [`Detectra v3 neural AI-signal score ${(score * 100).toFixed(1)}% (threshold >= 65.0%)`]
+        : [],
+    genuine_indicators:
+      band === 'low_ai_signal' && score !== null
+        ? [`Detectra v3 genuine camera signal ${((1 - score) * 100).toFixed(1)}% (AI signal < 35.0%)`]
+        : [],
+    confidence,
+    detectra_score: score,
+    detectra_logit: logit,
+    detectra_band: band,
+    inference_ms: det.inferenceMs,
+    explanation,
+    observations,
+    confidence_level: confidenceLevel,
+    confidence_description: confidenceDescription,
+    limitations: `Detectra v3 (${DETECTRA_BACKEND_MODEL_NAME}) neural classifier is an automated screening signal—not definitive legal proof. ${NON_FORENSIC_LIMITATION_NOTICE}`,
+    fallback_from: null,
+    error_message: null,
+    provider_results: {
+      detectra: {
+        provider: 'detectra',
+        model: DETECTRA_BACKEND_MODEL_NAME,
+        available: true,
+        status: 'ready',
+        image_classification: imageClassification,
+        assessment,
+        ai_signal_level: aiSignalLevel,
+        confidence,
+        visual_indicators:
+          band === 'elevated_ai_signal' && score !== null
+            ? [`AI Probability ${(score * 100).toFixed(1)}%`]
+            : [],
+        genuine_indicators:
+          band === 'low_ai_signal' && score !== null
+            ? [`Genuine Confidence ${((1 - score) * 100).toFixed(1)}%`]
+            : [],
+        explanation,
+        limitations: NON_FORENSIC_LIMITATION_NOTICE,
+      },
+      openai: null,
+      gemini: null,
+    },
+  };
+
+  return {
+    image_path: imagePath,
+    openai: analysis,
+    combined: {
+      combined_assessment: combinedAssessment,
+      combined_confidence: combinedConfidence,
+      decision_rule_notes: `Detectra v3 (${DETECTRA_BACKEND_MODEL_NAME}): ${det.advisoryLabel}. ${explanation} ${NON_FORENSIC_LIMITATION_NOTICE}`,
+      model_status_message: `Detectra v3 · ${det.advisoryLabel}`,
+    },
+  };
 }
 
 function buildUnavailablePayload(
@@ -376,15 +528,20 @@ function buildUnavailablePayload(
   explanation: string,
   statusMessage: string,
   errorMessage?: string,
-  provider: VisionProviderName = isGeminiConfigured() && !isOpenAIConfigured() ? 'gemini' : 'openai',
+  provider: VisionProviderName = 'detectra',
   modelOverride?: string
 ): ImageDetectionPayload {
   const model =
     modelOverride ||
-    (provider === 'gemini' ? getConfiguredGeminiModel() : getConfiguredOpenAIModel());
+    (provider === 'detectra'
+      ? DETECTRA_BACKEND_MODEL_NAME
+      : provider === 'gemini'
+      ? getConfiguredGeminiModel()
+      : getConfiguredOpenAIModel());
 
   const analysis: OpenAIImageAnalysis = {
     provider,
+    engine_name: providerDisplayName(provider),
     model,
     available: false,
     status,
@@ -393,7 +550,7 @@ function buildUnavailablePayload(
     explanation,
     observations: [],
     confidence_level: null,
-    confidence_description: 'Not applicable — visual analysis could not be completed.',
+    confidence_description: 'Not applicable — image verification could not be completed.',
     limitations: NON_FORENSIC_LIMITATION_NOTICE,
     fallback_from: null,
     error_message: errorMessage || explanation,
@@ -411,7 +568,15 @@ function buildUnavailablePayload(
   };
 }
 
-function getDedicatedForensicStatus(): ForensicDetectorStatus {
+function getDedicatedForensicStatus(detectraAvailable: boolean): ForensicDetectorStatus {
+  if (detectraAvailable) {
+    return {
+      available: true,
+      configured: true,
+      provider: 'detectra_v3_onnx',
+      message: `Detectra v3 (${DETECTRA_BACKEND_MODEL_NAME}) local ONNX classifier is active as primary engine.`,
+    };
+  }
   const endpoint = (process.env.FORENSIC_DETECTOR_ENDPOINT || '').trim();
   const configured = Boolean(endpoint && /^https?:\/\//i.test(endpoint));
   if (configured) {
@@ -427,32 +592,42 @@ function getDedicatedForensicStatus(): ForensicDetectorStatus {
     configured: false,
     provider: 'not_configured',
     message:
-      'No dedicated forensic AI-image classifier is configured yet. Optional pluggable hook supports FORENSIC_DETECTOR_ENDPOINT for calibrated forensic scoring alongside Vision analysis.',
+      'Detectra v3 model is unavailable; falling back to configured Vision API providers.',
   };
 }
 
 /**
- * Reports OpenAI Vision, Gemini Vision fallback, and optional forensic detector status
+ * Reports Detectra v3 (primary) plus OpenAI Vision & Gemini Vision (secondary fallbacks)
  * without ever exposing secrets.
  */
 export async function checkAIHealth(): Promise<AIHealthResponse> {
   syncOpenAIKeyCooldownState();
+  const detectraHealth = await checkDetectraBackendReady();
   const openaiModel = getConfiguredOpenAIModel();
   const geminiModel = getConfiguredGeminiModel();
   const openaiConfigured = isOpenAIConfigured();
   const geminiReady = isGeminiConfigured();
-  const forensic = getDedicatedForensicStatus();
+  const forensic = getDedicatedForensicStatus(detectraHealth.available);
   const openaiInCooldown = openaiConfigured && Date.now() < openaiCooldownUntil;
   const openaiReady = openaiConfigured && !openaiInCooldown;
+
+  const detectraStatus: OpenAIModelStatus = {
+    available: detectraHealth.available,
+    status: detectraHealth.available ? 'ready' : 'api_error',
+    model: detectraHealth.model,
+    message: detectraHealth.message,
+  };
 
   const openaiStatus: OpenAIModelStatus = openaiReady
     ? {
         available: true,
         status: 'ready',
         model: openaiModel,
-        message: geminiReady
-          ? `OpenAI Vision (${openaiModel}) is configured with automatic Gemini Vision (${geminiModel}) fallback if OpenAI is rate-limited or unavailable.`
-          : `OpenAI Vision (${openaiModel}) is active on the backend for structured visual authenticity assessment.`,
+        message: detectraHealth.available
+          ? `OpenAI Vision (${openaiModel}) is standing by as secondary fallback if Detectra v3 is unavailable.`
+          : geminiReady
+          ? `OpenAI Vision (${openaiModel}) is active with Gemini Vision (${geminiModel}) fallback.`
+          : `OpenAI Vision (${openaiModel}) is active as fallback engine.`,
       }
     : openaiInCooldown
     ? {
@@ -460,16 +635,14 @@ export async function checkAIHealth(): Promise<AIHealthResponse> {
         status: 'rate_limited',
         model: openaiModel,
         message: geminiReady
-          ? `OpenAI Vision is paused (${openaiCooldownDetail || 'billing/quota limit reached'}); Gemini Vision (${geminiModel}) is automatically handling visual analysis.`
-          : `OpenAI Vision is unavailable (${openaiCooldownDetail || 'billing/quota limit reached'}). Add OpenAI billing credits or configure GEMINI_API_KEY.`,
+          ? `OpenAI Vision fallback is paused (${openaiCooldownDetail || 'billing/quota limit reached'}); Gemini Vision (${geminiModel}) handles Vision fallback.`
+          : `OpenAI Vision fallback is unavailable (${openaiCooldownDetail || 'billing/quota limit reached'}).`,
       }
     : {
         available: false,
         status: 'not_configured',
         model: openaiModel,
-        message: geminiReady
-          ? `OpenAI Vision is not configured; Gemini Vision (${geminiModel}) is automatically handling visual authenticity analysis.`
-          : 'OpenAI Vision is not configured (OPENAI_API_KEY missing on the backend).',
+        message: 'OpenAI Vision secondary fallback is not configured (OPENAI_API_KEY not set).',
       };
 
   const geminiStatus: OpenAIModelStatus = geminiReady
@@ -477,29 +650,37 @@ export async function checkAIHealth(): Promise<AIHealthResponse> {
         available: true,
         status: 'ready',
         model: geminiModel,
-        message: openaiReady
-          ? `Gemini Vision (${geminiModel}) is active on the backend as automatic fallback when OpenAI Vision fails or hits quota limits.`
-          : `Gemini Vision (${geminiModel}) is active on the backend for structured visual authenticity assessment (heuristic visual inspection only; human review required).`,
+        message: detectraHealth.available
+          ? `Gemini Vision (${geminiModel}) is standing by as secondary fallback if Detectra v3 is unavailable.`
+          : `Gemini Vision (${geminiModel}) is active as Vision fallback engine.`,
       }
     : {
         available: false,
         status: 'not_configured',
         model: geminiModel,
-        message: 'Gemini Vision is not configured (GEMINI_API_KEY missing on the backend).',
+        message: 'Gemini Vision secondary fallback is not configured (GEMINI_API_KEY not set).',
       };
 
-  const activeProvider: VisionProviderName = openaiReady
+  const activeProvider: VisionProviderName = detectraHealth.available
+    ? 'detectra'
+    : openaiReady
     ? 'openai'
     : geminiReady
     ? 'gemini'
-    : 'openai';
-  const activeModel = activeProvider === 'gemini' ? geminiModel : openaiModel;
-  const anyReady = openaiReady || geminiReady;
+    : 'detectra';
+  const activeModel =
+    activeProvider === 'detectra'
+      ? detectraHealth.model
+      : activeProvider === 'gemini'
+      ? geminiModel
+      : openaiModel;
+  const anyReady = detectraHealth.available || openaiReady || geminiReady;
 
   return {
     mode: anyReady ? 'active' : 'not_configured',
     provider: activeProvider,
     model: activeModel,
+    detectra: detectraStatus,
     openai: openaiStatus,
     gemini: geminiStatus,
     forensic_detector: forensic,
@@ -1346,6 +1527,7 @@ async function runGeminiVisionCall(
 }
 
 interface DetectionOptions {
+  skipDetectra?: boolean;
   skipOpenAI?: boolean;
   fallbackFromLabel?: string | null;
   preferredGeminiModel?: string;
@@ -1396,7 +1578,6 @@ function combineIndependentDualVisionResults(
     };
   }
 
-  // Systems disagree -> always route to Uncertain – Manual Review Required while preserving both separate results
   const mergedObservations = [
     `[OpenAI Vision (${oa.model}): ${oaClass} · AI Signal ${oa.ai_signal_level || 'Low'}] ${oa.explanation}`,
     `[Gemini Vision (${gm.model}): ${gmClass} · AI Signal ${gm.ai_signal_level || 'Low'}] ${gm.explanation}`,
@@ -1447,12 +1628,12 @@ function combineIndependentDualVisionResults(
 }
 
 /**
- * Analyzes an uploaded product return image on the server using OpenAI Vision first
- * (when configured), with automatic fallback to Gemini Vision whenever OpenAI is
- * unconfigured or fails (e.g. 429 quota/no-credits, 401, or API error).
- * When both OpenAI Vision and Gemini Vision succeed, both separate results are
- * preserved independently for comparison, and disagreements route safely to
- * Uncertain – Manual Review Required.
+ * Analyzes an uploaded product return image on the server:
+ * 1. Detectra v3 (local ONNX ViT classifier) is ALWAYS the primary default engine.
+ * 2. OpenAI Vision / Gemini Vision APIs act strictly as secondary fallback ONLY when
+ *    Detectra v3 fails or is unavailable.
+ * 3. If both Detectra v3 and Vision API fallback fail/are unavailable, returns
+ *    'Detection Unavailable' with combined_confidence = null (never fabricates scores).
  */
 export async function runImageDetection(
   imagePath: string,
@@ -1463,22 +1644,12 @@ export async function runImageDetection(
   const openaiConfigured = isOpenAIConfigured();
   const geminiConfigured = isGeminiConfigured();
 
-  // 1. Neither OpenAI nor Gemini configured
-  if (!openaiConfigured && !geminiConfigured) {
-    return buildUnavailablePayload(
-      imagePath,
-      'not_configured',
-      'No Vision API key is configured on the backend (OPENAI_API_KEY and GEMINI_API_KEY are missing). Claim routed to manual administrator review.',
-      'AI Vision Not Configured'
-    );
-  }
-
-  // 2. Read & validate local/temp image file
+  // 1. Read & validate local/temp image file
   if (!imagePath || !fs.existsSync(imagePath)) {
     return buildUnavailablePayload(
       imagePath || '',
       'api_error',
-      'Uploaded image file could not be read on the server for visual analysis. Claim routed to manual administrator review.',
+      'Uploaded image file could not be read on the server for verification. Claim routed to manual administrator review.',
       'Image File Unreadable'
     );
   }
@@ -1490,7 +1661,7 @@ export async function runImageDetection(
     return buildUnavailablePayload(
       imagePath,
       'api_error',
-      'Unable to read uploaded image bytes for visual analysis. Claim routed to manual administrator review.',
+      'Unable to read uploaded image bytes for verification. Claim routed to manual administrator review.',
       'Image Read Error'
     );
   }
@@ -1508,8 +1679,8 @@ export async function runImageDetection(
     return buildUnavailablePayload(
       imagePath,
       'unsupported_format',
-      'Uploaded image exceeds the 20 MB visual analysis size limit. Claim routed to manual administrator review.',
-      'Image Exceeds Vision Size Limit'
+      'Uploaded image exceeds the 20 MB analysis size limit. Claim routed to manual administrator review.',
+      'Image Exceeds Size Limit'
     );
   }
 
@@ -1518,22 +1689,53 @@ export async function runImageDetection(
     return buildUnavailablePayload(
       imagePath,
       'unsupported_format',
-      `Unsupported image format (${detectedMime || 'unknown'}) for visual analysis. Supported formats: JPEG, PNG, WEBP, and GIF.`,
+      `Unsupported image format (${detectedMime || 'unknown'}) for detection. Supported formats: JPEG, PNG, WEBP, and GIF.`,
       'Unsupported Image Format'
     );
   }
 
-  // 3. Try OpenAI Vision first (unless batch short-circuit or recent 429/billing cooldown already switched to Gemini)
+  // 2. PRIMARY DEFAULT ENGINE: Detectra v3 (local ONNX inference)
+  let detectraFailureNote: string | null = null;
+  if (!options?.skipDetectra) {
+    const detRes = await runDetectraBackendInference(buffer);
+    if (detRes.available) {
+      return buildDetectraPayload(imagePath, detRes);
+    }
+    detectraFailureNote = detRes.errorMessage || 'Detectra v3 model unavailable';
+    console.warn(
+      `[TrustLens AI][Fallback] Detectra v3 failed (${detectraFailureNote}); checking secondary Vision API fallback.`
+    );
+  }
+
+  // 3. SECONDARY FALLBACK: OpenAI Vision / Gemini Vision ONLY when Detectra v3 fails/is unavailable
+  const fallbackOriginLabel =
+    options?.fallbackFromLabel ||
+    (detectraFailureNote ? `Detectra v3 (${detectraFailureNote})` : 'Detectra v3 (Unavailable)');
+
+  if (!openaiConfigured && !geminiConfigured) {
+    return buildUnavailablePayload(
+      imagePath,
+      'api_error',
+      `Primary engine Detectra v3 failed (${detectraFailureNote || 'unavailable'}) and no secondary Vision API key (OPENAI_API_KEY / GEMINI_API_KEY) is configured. Claim routed to manual administrator review.`,
+      'Detection Unavailable',
+      detectraFailureNote || 'Detectra v3 unavailable and no Vision fallback configured.',
+      'detectra',
+      DETECTRA_BACKEND_MODEL_NAME
+    );
+  }
+
   const openaiInCooldown = geminiConfigured && Date.now() < openaiCooldownUntil;
   if (openaiConfigured && !options?.skipOpenAI && !openaiInCooldown) {
     const openaiResult = await runOpenAIVisionCall(imagePath, buffer, detectedMime);
     if (openaiResult.openai.available) {
+      openaiResult.openai.fallback_from = openaiResult.openai.fallback_from || fallbackOriginLabel;
+      openaiResult.openai.engine_name = 'OpenAI Vision';
       if (geminiConfigured) {
         const geminiResult = await runGeminiVisionCall(
           imagePath,
           buffer,
           detectedMime,
-          null,
+          fallbackOriginLabel,
           options?.preferredGeminiModel
         );
         return combineIndependentDualVisionResults(imagePath, openaiResult, geminiResult);
@@ -1550,9 +1752,8 @@ export async function runImageDetection(
       };
     }
 
-    // Automatic fallback to Gemini Vision if OpenAI failed (429 no credits, 401, timeout, API error)
     if (geminiConfigured && openaiResult.openai.status !== 'unsupported_format') {
-      const reasonLabel = `OpenAI Vision (${openaiResult.combined.model_status_message})`;
+      const reasonLabel = `${fallbackOriginLabel} -> OpenAI Vision (${openaiResult.combined.model_status_message})`;
       if (
         openaiResult.openai.status === 'rate_limited' ||
         openaiResult.combined.model_status_message === 'OpenAI Authentication Error'
@@ -1582,6 +1783,7 @@ export async function runImageDetection(
         gemini: buildProviderComparisonSummary(geminiResult.openai),
       };
       if (geminiResult.openai.available) {
+        geminiResult.openai.engine_name = 'Gemini Vision';
         return {
           ...geminiResult,
           openai: {
@@ -1591,16 +1793,15 @@ export async function runImageDetection(
         };
       }
 
-      // Both failed — log warning (not console.error) since claim is gracefully saved & routed to manual review
       console.warn(
-        `[TrustLens AI][Vision] Both OpenAI (${openaiResult.combined.model_status_message}) and Gemini (${geminiResult.combined.model_status_message}) unavailable; routing image to manual administrator review.`
+        `[TrustLens AI][Detection] Detectra v3, OpenAI (${openaiResult.combined.model_status_message}), and Gemini (${geminiResult.combined.model_status_message}) all unavailable; routing image to manual administrator review.`
       );
       const unavailable = buildUnavailablePayload(
         imagePath,
         geminiResult.openai.status === 'ready' ? 'api_error' : geminiResult.openai.status,
-        `OpenAI Vision was unavailable (${openaiResult.combined.model_status_message}) and Gemini Vision fallback encountered a temporary service error (${geminiResult.combined.model_status_message}). Claim saved and routed to manual administrator review.`,
-        'AI Vision Unavailable',
-        `OpenAI: ${openaiResult.openai.error_message || openaiResult.openai.explanation} | Gemini: ${geminiResult.openai.error_message || geminiResult.openai.explanation}`,
+        `Detectra v3 failed (${detectraFailureNote || 'unavailable'}) and secondary Vision API fallbacks encountered errors. Claim saved and routed to manual administrator review.`,
+        'Detection Unavailable',
+        `Detectra: ${detectraFailureNote || 'failed'} | OpenAI: ${openaiResult.openai.error_message || openaiResult.openai.explanation} | Gemini: ${geminiResult.openai.error_message || geminiResult.openai.explanation}`,
         'gemini',
         getConfiguredGeminiModel()
       );
@@ -1620,17 +1821,17 @@ export async function runImageDetection(
     };
   }
 
-  // 4. OpenAI not configured (or in 429 cooldown / batch-skipped) -> run Gemini Vision directly
   if (geminiConfigured) {
-    const fallbackLabel =
-      options?.fallbackFromLabel || (openaiInCooldown ? openaiCooldownReason : null);
     const geminiResult = await runGeminiVisionCall(
       imagePath,
       buffer,
       detectedMime,
-      fallbackLabel,
+      fallbackOriginLabel,
       options?.preferredGeminiModel
     );
+    if (geminiResult.openai.available) {
+      geminiResult.openai.engine_name = 'Gemini Vision';
+    }
     const openaiStatusSummary: ProviderComparisonResult | null = openaiInCooldown
       ? {
           provider: 'openai',
@@ -1664,8 +1865,8 @@ export async function runImageDetection(
   return buildUnavailablePayload(
     imagePath,
     'not_configured',
-    'No Vision API provider is currently configured on the backend. Claim routed to manual administrator review.',
-    'AI Vision Not Configured'
+    'Detectra v3 and Vision API fallback providers are unavailable. Claim routed to manual administrator review.',
+    'Detection Unavailable'
   );
 }
 
@@ -1675,7 +1876,7 @@ export const openAIVisionProvider: ImageDetectorProvider = {
   kind: 'vision_heuristic',
   isConfigured: () => isOpenAIConfigured(),
   analyzeImage: (imagePath: string, mimeTypeHint?: string) =>
-    runImageDetection(imagePath, mimeTypeHint),
+    runImageDetection(imagePath, mimeTypeHint, { skipDetectra: true }),
 };
 
 export const geminiVisionProvider: ImageDetectorProvider = {
@@ -1684,108 +1885,32 @@ export const geminiVisionProvider: ImageDetectorProvider = {
   kind: 'vision_heuristic',
   isConfigured: () => isGeminiConfigured(),
   analyzeImage: (imagePath: string, mimeTypeHint?: string) =>
-    runImageDetection(imagePath, mimeTypeHint, { skipOpenAI: true }),
+    runImageDetection(imagePath, mimeTypeHint, { skipDetectra: true, skipOpenAI: true }),
 };
-
-/**
- * Runs image detection across a batch of images while preventing reverse-proxy timeouts
- * and avoiding concurrent burst 503 spikes on Gemini Vision:
- * - Probes image #1 first.
- * - If image #1 automatically fell back from OpenAI to Gemini (or OpenAI entered cooldown),
- *   routes images 2..N directly to Gemini sequentially with brief pacing.
- * - If even after fallback the result is an account-wide failure (not_configured, rate_limited,
- *   or auth error), immediately reuses that honest diagnostic status for remaining images.
- */
-async function mapWithConcurrency<T, R>(
-  items: T[],
-  limit: number,
-  worker: (item: T, index: number) => Promise<R>
-): Promise<R[]> {
-  const results = new Array<R>(items.length);
-  let cursor = 0;
-  const workerCount = Math.min(Math.max(1, limit), items.length);
-  await Promise.all(
-    Array.from({ length: workerCount }, async () => {
-      while (true) {
-        const idx = cursor++;
-        if (idx >= items.length) break;
-        if (idx > 0 && GEMINI_BATCH_INTER_IMAGE_DELAY_MS > 0) {
-          await new Promise((resolve) => setTimeout(resolve, GEMINI_BATCH_INTER_IMAGE_DELAY_MS));
-        }
-        results[idx] = await worker(items[idx], idx);
-      }
-    })
-  );
-  return results;
-}
 
 export async function runBatchImageDetection(
   items: Array<{ imagePath: string; mimeTypeHint?: string }>
 ): Promise<ImageDetectionPayload[]> {
   if (items.length === 0) return [];
-
-  syncOpenAIKeyCooldownState();
-  const directGeminiMode =
-    isGeminiConfigured() && (!isOpenAIConfigured() || Date.now() < openaiCooldownUntil);
-
-  if (directGeminiMode) {
-    return mapWithConcurrency(items, GEMINI_BATCH_CONCURRENCY, (item) =>
-      runImageDetection(item.imagePath, item.mimeTypeHint, {
-        skipOpenAI: true,
-        fallbackFromLabel: openaiCooldownReason || null,
-      })
-    );
+  const results: ImageDetectionPayload[] = [];
+  for (let i = 0; i < items.length; i++) {
+    const item = items[i];
+    const res = await runImageDetection(item.imagePath, item.mimeTypeHint);
+    results.push(res);
+    // Gentle pacing only if external Vision API fallback was invoked on multi-image claims
+    if (
+      i < items.length - 1 &&
+      res.openai.provider !== 'detectra' &&
+      GEMINI_BATCH_INTER_IMAGE_DELAY_MS > 0
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, GEMINI_BATCH_INTER_IMAGE_DELAY_MS));
+    }
   }
-
-  const first = await runImageDetection(items[0].imagePath, items[0].mimeTypeHint);
-  if (items.length === 1) return [first];
-
-  const isAccountWideFailure =
-    !first.openai.available &&
-    (first.openai.status === 'not_configured' ||
-      first.openai.status === 'rate_limited' ||
-      first.combined.model_status_message === 'OpenAI Authentication Error' ||
-      first.combined.model_status_message === 'Gemini Authentication Error' ||
-      first.combined.model_status_message === 'Gemini Model Not Found');
-
-  if (isAccountWideFailure) {
-    const rest = items.slice(1).map((item) => ({
-      image_path: item.imagePath,
-      openai: { ...first.openai },
-      combined: { ...first.combined },
-    }));
-    return [first, ...rest];
-  }
-
-  const switchedToGemini =
-    (first.openai.available && first.openai.provider === 'gemini') ||
-    (isGeminiConfigured() && Date.now() < openaiCooldownUntil);
-
-  const remaining = await mapWithConcurrency(
-    items.slice(1),
-    GEMINI_BATCH_CONCURRENCY,
-    (item) =>
-      runImageDetection(
-        item.imagePath,
-        item.mimeTypeHint,
-        switchedToGemini
-          ? {
-              skipOpenAI: true,
-              fallbackFromLabel:
-                first.openai.fallback_from || openaiCooldownReason || null,
-              preferredGeminiModel:
-                first.openai.available && first.openai.provider === 'gemini'
-                  ? first.openai.model
-                  : undefined,
-            }
-          : undefined
-      )
-  );
-  return [first, ...remaining];
+  return results;
 }
 
 /**
- * Serializes structured Vision analysis into the existing ai_detection_results text column
+ * Serializes structured detection analysis into the existing ai_detection_results text column
  * so no database schema migration is required.
  */
 export function serializeOpenAIAnalysis(analysis: OpenAIImageAnalysis): string {
@@ -1793,8 +1918,8 @@ export function serializeOpenAIAnalysis(analysis: OpenAIImageAnalysis): string {
 }
 
 /**
- * Reconstructs structured Vision analysis from an existing ai_detection_results row,
- * supporting both OpenAI Vision and Gemini Vision records seamlessly.
+ * Reconstructs structured analysis from an existing ai_detection_results row,
+ * supporting Detectra v3, OpenAI Vision, and Gemini Vision records seamlessly.
  */
 export function parseOpenAIAnalysisFromRow(
   row?: Record<string, unknown> | null
@@ -1805,12 +1930,22 @@ export function parseOpenAIAnalysisFromRow(
   if (rawText.startsWith('{')) {
     try {
       const parsed = JSON.parse(rawText) as Partial<OpenAIImageAnalysis>;
-      if (parsed && (parsed.provider === 'openai' || parsed.provider === 'gemini')) {
+      if (
+        parsed &&
+        (parsed.provider === 'detectra' ||
+          parsed.provider === 'openai' ||
+          parsed.provider === 'gemini')
+      ) {
         const provider: VisionProviderName = parsed.provider;
         const defaultModel =
-          provider === 'gemini' ? getConfiguredGeminiModel() : getConfiguredOpenAIModel();
+          provider === 'detectra'
+            ? DETECTRA_BACKEND_MODEL_NAME
+            : provider === 'gemini'
+            ? getConfiguredGeminiModel()
+            : getConfiguredOpenAIModel();
         return {
           provider,
+          engine_name: parsed.engine_name ? String(parsed.engine_name) : providerDisplayName(provider),
           model: String(parsed.model || defaultModel),
           available: Boolean(parsed.available),
           status:
@@ -1826,6 +1961,12 @@ export function parseOpenAIAnalysisFromRow(
             ? parsed.genuine_indicators.map((v) => String(v)).filter(Boolean)
             : undefined,
           confidence: parsed.confidence ?? null,
+          detectra_score:
+            typeof parsed.detectra_score === 'number' ? parsed.detectra_score : null,
+          detectra_logit:
+            typeof parsed.detectra_logit === 'number' ? parsed.detectra_logit : null,
+          detectra_band: parsed.detectra_band ?? null,
+          inference_ms: typeof parsed.inference_ms === 'number' ? parsed.inference_ms : null,
           explanation: String(parsed.explanation || ''),
           observations: Array.isArray(parsed.observations)
             ? parsed.observations.map((o) => String(o)).filter(Boolean)
@@ -1837,7 +1978,7 @@ export function parseOpenAIAnalysisFromRow(
               ? parsed.confidence_level
               : null,
           confidence_description: String(
-            parsed.confidence_description || 'Qualitative visual confidence unavailable.'
+            parsed.confidence_description || 'Detection confidence unavailable.'
           ),
           limitations: String(parsed.limitations || NON_FORENSIC_LIMITATION_NOTICE),
           fallback_from: parsed.fallback_from ? String(parsed.fallback_from) : null,
@@ -1846,27 +1987,20 @@ export function parseOpenAIAnalysisFromRow(
         };
       }
     } catch {
-      // Fall through to legacy/unconfigured synthesis
+      // Fall through to legacy synthesis
     }
   }
 
-  // Legacy row uploaded before Vision analysis was connected
-  const anyConfigured = isAnyVisionConfigured();
-  const activeProvider: VisionProviderName =
-    isOpenAIConfigured() ? 'openai' : isGeminiConfigured() ? 'gemini' : 'openai';
-  const activeModel =
-    activeProvider === 'gemini' ? getConfiguredGeminiModel() : getConfiguredOpenAIModel();
-
   return {
-    provider: activeProvider,
-    model: activeModel,
+    provider: 'detectra',
+    engine_name: 'Detectra v3',
+    model: DETECTRA_BACKEND_MODEL_NAME,
     available: false,
-    status: anyConfigured ? 'api_error' : 'not_configured',
+    status: 'not_configured',
     assessment: 'unavailable',
     assessment_label: 'Not Yet Analyzed',
-    explanation: anyConfigured
-      ? 'This image has not yet been analyzed with the active Vision engine. Click Re-verify to run visual analysis.'
-      : 'No AI Vision provider is configured on the backend. Configure OPENAI_API_KEY or GEMINI_API_KEY and click Re-verify to analyze.',
+    explanation:
+      'This image has not yet been analyzed with the active Detectra v3 primary engine. Click Re-verify to run analysis.',
     observations: [],
     confidence_level: null,
     confidence_description: 'Not yet analyzed.',
@@ -1874,6 +2008,25 @@ export function parseOpenAIAnalysisFromRow(
     fallback_from: null,
     error_message: null,
   };
+}
+
+export function describeDetectionEngineFromRows(rows: Array<Record<string, unknown>>): string {
+  if (!rows || rows.length === 0) return 'Not Analyzed';
+  const engines = new Set<string>();
+  for (const r of rows) {
+    const parsed = parseOpenAIAnalysisFromRow(r);
+    if (!parsed) continue;
+    if (!parsed.available && parsed.assessment === 'unavailable') continue;
+    if (parsed.provider === 'detectra') {
+      engines.add('Detectra v3');
+    } else if (parsed.provider === 'openai') {
+      engines.add(`OpenAI Vision (${parsed.model})`);
+    } else if (parsed.provider === 'gemini') {
+      engines.add(`Gemini Vision (${parsed.model})`);
+    }
+  }
+  if (engines.size === 0) return 'Unavailable';
+  return Array.from(engines).join(' + ');
 }
 
 export function summarizeClaimAssessment(
@@ -1892,19 +2045,28 @@ export function summarizeClaimAssessment(
   }
 
   const assessments = imageResults.map((r) => r.combined.combined_assessment);
+  const numericConfidences = imageResults
+    .map((r) => r.combined.combined_confidence)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
 
   if (assessments.includes('Likely AI-Generated')) {
+    const aiConfidences = imageResults
+      .filter((r) => r.combined.combined_assessment === 'Likely AI-Generated')
+      .map((r) => r.combined.combined_confidence)
+      .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+    const score = aiConfidences.length > 0 ? Math.max(...aiConfidences) : null;
     return {
       overallAssessment: 'Likely AI-Generated',
-      overallConfidence: null,
+      overallConfidence: score !== null ? Number(score.toFixed(4)) : null,
       nextClaimStatus: 'Manual Review Required',
     };
   }
 
   if (assessments.includes('Uncertain – Manual Review Required')) {
+    const minScore = numericConfidences.length > 0 ? Math.min(...numericConfidences) : null;
     return {
       overallAssessment: 'Uncertain – Manual Review Required',
-      overallConfidence: null,
+      overallConfidence: minScore !== null ? Number(minScore.toFixed(4)) : null,
       nextClaimStatus: 'Manual Review Required',
     };
   }
@@ -1925,11 +2087,14 @@ export function summarizeClaimAssessment(
     };
   }
 
-  // Vision inspection is heuristic (not forensic), so mark AI verification completed
-  // while keeping final claim decision with human admin review.
+  const minGenuineScore =
+    numericConfidences.length === imageResults.length && numericConfidences.length > 0
+      ? Number(Math.min(...numericConfidences).toFixed(4))
+      : null;
+
   return {
     overallAssessment: 'Likely Genuine',
-    overallConfidence: null,
+    overallConfidence: minGenuineScore,
     nextClaimStatus: 'AI Verification Completed',
   };
 }
@@ -1943,9 +2108,10 @@ export function summarizeQualitativeConfidence(
 ): {
   confidence_level: 'Low' | 'Moderate' | 'High' | null;
   ai_status: OpenAIReadinessStatus | null;
+  detection_engine: string;
 } {
   if (!rows || rows.length === 0) {
-    return { confidence_level: null, ai_status: null };
+    return { confidence_level: null, ai_status: null, detection_engine: 'Not Analyzed' };
   }
 
   const parsed = rows
@@ -1953,13 +2119,18 @@ export function summarizeQualitativeConfidence(
     .filter((a): a is OpenAIImageAnalysis => Boolean(a));
 
   if (parsed.length === 0) {
-    return { confidence_level: null, ai_status: null };
+    return { confidence_level: null, ai_status: null, detection_engine: 'Not Analyzed' };
   }
 
+  const detectionEngine = describeDetectionEngineFromRows(rows);
   const readyItems = parsed.filter((a) => a.available && a.status === 'ready');
   if (readyItems.length === 0) {
     const firstNonReady = parsed[0];
-    return { confidence_level: null, ai_status: firstNonReady.status };
+    return {
+      confidence_level: null,
+      ai_status: firstNonReady.status,
+      detection_engine: detectionEngine,
+    };
   }
 
   const rank: Record<'Low' | 'Moderate' | 'High', number> = { Low: 1, Moderate: 2, High: 3 };
@@ -1974,5 +2145,62 @@ export function summarizeQualitativeConfidence(
   return {
     confidence_level: lowest,
     ai_status: 'ready',
+    detection_engine: detectionEngine,
   };
 }
+
+export const AI_GENERATED_BLOCK_TITLE = 'AI-Generated Image Detected';
+export const AI_GENERATED_BLOCK_MESSAGE =
+  'Our image verification system detected that this image may be AI-generated. You cannot submit this product return claim using this image. Please upload an original photograph of the actual product.';
+
+export function buildPreVerifySummary(
+  filenames: string[],
+  detections: ImageDetectionPayload[]
+) {
+  const results = detections.map((det, index) => {
+    const assessment = det.combined.combined_assessment;
+    const blocked = assessment === 'Likely AI-Generated';
+    const manualReview = assessment === 'Uncertain – Manual Review Required';
+    const unavailable = assessment === 'Detection Unavailable';
+    const engineName =
+      det.openai.engine_name ||
+      (det.openai.provider === 'detectra'
+        ? 'Detectra v3'
+        : det.openai.provider === 'gemini'
+        ? 'Gemini Vision'
+        : 'OpenAI Vision');
+
+    return {
+      index,
+      filename: filenames[index] || `image-${index + 1}`,
+      combined_assessment: assessment,
+      combined_confidence: det.combined.combined_confidence,
+      confidence_level: det.openai.confidence_level,
+      engine_name: engineName,
+      provider: det.openai.provider,
+      model: det.openai.model,
+      advisory_label: det.openai.assessment_label,
+      explanation: det.openai.explanation,
+      blocked,
+      manual_review_notice: manualReview,
+      unavailable,
+    };
+  });
+
+  const flagged = results.filter((r) => r.blocked);
+  const blocked = flagged.length > 0;
+
+  return {
+    allPassed: !blocked,
+    blocked,
+    flaggedCount: flagged.length,
+    ...(blocked
+      ? {
+          blockTitle: AI_GENERATED_BLOCK_TITLE,
+          blockMessage: AI_GENERATED_BLOCK_MESSAGE,
+        }
+      : {}),
+    results,
+  };
+}
+

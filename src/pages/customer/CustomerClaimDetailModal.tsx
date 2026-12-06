@@ -5,11 +5,17 @@ import {
   ImagePlus,
   RefreshCw,
   ScanSearch,
+  ShieldAlert,
   ShieldCheck,
   UploadCloud,
   X,
 } from 'lucide-react';
-import { apiGet, authorizedUrl, uploadFormWithProgress } from '../../api/client';
+import {
+  ApiRequestError,
+  apiGet,
+  authorizedUrl,
+  uploadFormWithProgress,
+} from '../../api/client';
 import {
   MAX_IMAGES_PER_CLAIM,
   bufferSelectedFile,
@@ -21,7 +27,6 @@ import {
   AIAssessmentLabel,
   ClaimStatusLabel,
   DemoDataTag,
-  ForensicReticle,
   OpenAIAnalysisPanel,
   RefundStatusLabel,
   formatCurrency,
@@ -31,7 +36,7 @@ import type {
   AdminReviewRecord,
   ClaimImageWithDetection,
   ClaimSummary,
-  CombinedAssessment,
+  PreVerifyImagesResponse,
   RefundRecord,
 } from '../../types';
 
@@ -42,14 +47,9 @@ interface ClaimDetailResponse {
   refund: RefundRecord | null;
 }
 
-function toneForAssessment(
-  assessment: CombinedAssessment | null | undefined
-): 'violet' | 'emerald' | 'rose' | 'amber' {
-  if (assessment === 'Likely Genuine') return 'emerald';
-  if (assessment === 'Likely AI-Generated') return 'rose';
-  if (assessment === 'Uncertain – Manual Review Required') return 'amber';
-  return 'violet';
-}
+const AI_BLOCK_MODAL_TITLE = 'AI-Generated Image Detected';
+const AI_BLOCK_MODAL_MESSAGE =
+  'Our image verification system detected that this image may be AI-generated. You cannot submit this product return claim using this image. Please upload an original photograph of the actual product.';
 
 export function CustomerClaimDetailModal({
   claimId,
@@ -64,9 +64,23 @@ export function CustomerClaimDetailModal({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [extraFiles, setExtraFiles] = useState<File[]>([]);
+  const [verifyingExtra, setVerifyingExtra] = useState(false);
+  const [extraBlocked, setExtraBlocked] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [uploadProgress, setUploadProgress] = useState(0);
   const [dragActive, setDragActive] = useState(false);
+  const [aiBlockPopup, setAiBlockPopup] = useState<{
+    open: boolean;
+    title: string;
+    message: string;
+    flagged: string[];
+  }>({
+    open: false,
+    title: AI_BLOCK_MODAL_TITLE,
+    message: AI_BLOCK_MODAL_MESSAGE,
+    flagged: [],
+  });
+
   const prevStatusRef = useRef<string | null>(null);
 
   const load = (silent = false) => {
@@ -77,7 +91,11 @@ export function CustomerClaimDetailModal({
         const nextStatus = res?.claim?.status ?? null;
         prevStatusRef.current = nextStatus;
         setData(res);
-        if (prevStatus === 'AI Verification Pending' && nextStatus && nextStatus !== 'AI Verification Pending') {
+        if (
+          prevStatus === 'AI Verification Pending' &&
+          nextStatus &&
+          nextStatus !== 'AI Verification Pending'
+        ) {
           onUpdated();
         }
       })
@@ -92,6 +110,7 @@ export function CustomerClaimDetailModal({
   useEffect(() => {
     prevStatusRef.current = null;
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claimId]);
 
   useEffect(() => {
@@ -100,10 +119,12 @@ export function CustomerClaimDetailModal({
       load(true);
     }, 3000);
     return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claimId, data?.claim?.status]);
 
   const handleAdditionalFilesSelected = async (fileList: FileList | null) => {
     setError('');
+    setExtraBlocked(false);
     const selected = Array.from(fileList || []);
     if (selected.length === 0) {
       setExtraFiles([]);
@@ -132,11 +153,50 @@ export function CustomerClaimDetailModal({
       }
     }
     setExtraFiles(buffered);
+
+    // Pre-verify additional evidence photos via Detectra v3
+    setVerifyingExtra(true);
+    try {
+      const prepared: Array<{ file: File }> = [];
+      for (const f of buffered) {
+        prepared.push({ file: await optimizeImageForUpload(f) });
+      }
+      const batches = buildSafeUploadBatches(prepared);
+      const flaggedNames: string[] = [];
+
+      for (const batch of batches) {
+        const fd = new FormData();
+        batch.forEach((item) => fd.append('images', item.file, item.file.name));
+        fd.append('view_types', JSON.stringify(batch.map(() => 'damaged')));
+        const res = await uploadFormWithProgress<PreVerifyImagesResponse>(
+          '/api/customer/claims/verify-images',
+          fd,
+          () => {}
+        );
+        for (const r of res.results || []) {
+          if (r.blocked) flaggedNames.push(r.filename);
+        }
+      }
+
+      if (flaggedNames.length > 0) {
+        setExtraBlocked(true);
+        setAiBlockPopup({
+          open: true,
+          title: AI_BLOCK_MODAL_TITLE,
+          message: AI_BLOCK_MODAL_MESSAGE,
+          flagged: flaggedNames,
+        });
+      }
+    } catch {
+      // Server-side POST /evidence still enforces blocking
+    } finally {
+      setVerifyingExtra(false);
+    }
   };
 
   const handleAdditionalEvidence = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (uploading || extraFiles.length === 0) return;
+    if (uploading || verifyingExtra || extraBlocked || extraFiles.length === 0) return;
     setUploading(true);
     setUploadProgress(5);
     setError('');
@@ -172,30 +232,48 @@ export function CustomerClaimDetailModal({
       load();
       onUpdated();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to upload additional evidence.');
+      if (
+        err instanceof ApiRequestError &&
+        (err.status === 422 || err.code === 'AI_GENERATED_IMAGE_DETECTED')
+      ) {
+        setExtraBlocked(true);
+        const flagged = Array.isArray(err.flaggedImages)
+          ? (err.flaggedImages as Array<{ original_filename?: string }>).map(
+              (f) => f.original_filename || 'Uploaded image'
+            )
+          : [];
+        setAiBlockPopup({
+          open: true,
+          title: err.title || AI_BLOCK_MODAL_TITLE,
+          message: err.message || AI_BLOCK_MODAL_MESSAGE,
+          flagged,
+        });
+      } else {
+        setError(err instanceof Error ? err.message : 'Failed to upload additional evidence.');
+      }
     } finally {
       setUploading(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-[#04020B]/82 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
-      <div className="tl-card rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-2xl shadow-black/70 border-purple-400/20">
+    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
         {/* Modal Header */}
-        <div className="px-6 py-4 border-b border-purple-400/15 bg-[#100824]/92 flex items-center justify-between gap-4 shrink-0">
+        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-violet-500/15 border border-violet-500/30 flex items-center justify-center text-violet-300 shrink-0">
+            <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
               <ScanSearch className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display font-semibold text-base text-slate-50 truncate">
-                  {data ? `Claim ${data.claim.claim_code} — AI Verification Report` : 'Claim Details'}
+                <h2 className="font-display font-semibold text-base text-slate-900 truncate">
+                  {data ? `Claim ${data.claim.claim_code} — Verification Report` : 'Claim Details'}
                 </h2>
                 {data?.claim.is_demo === 1 && <DemoDataTag />}
               </div>
               {data && (
-                <p className="text-xs text-slate-400 mt-0.5 truncate">
+                <p className="text-xs text-slate-500 mt-0.5 truncate">
                   {data.claim.product_name} · Submitted {formatDateTime(data.claim.created_at)}
                 </p>
               )}
@@ -204,29 +282,29 @@ export function CustomerClaimDetailModal({
           <button
             type="button"
             onClick={onClose}
-            className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-slate-800/90 transition-colors cursor-pointer shrink-0"
+            className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer shrink-0"
             aria-label="Close modal"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Body */}
-        <div className="p-6 overflow-y-auto space-y-6">
+        <div className="p-4 sm:p-6 overflow-y-auto space-y-6">
           {loading ? (
-            <div className="h-52 flex flex-col items-center justify-center gap-3 text-sm text-slate-400">
-              <RefreshCw className="w-5 h-5 text-violet-400 animate-spin" />
+            <div className="h-52 flex flex-col items-center justify-center gap-3 text-sm text-slate-500">
+              <RefreshCw className="w-5 h-5 text-blue-600 animate-spin" />
               <span>Loading verification report...</span>
             </div>
           ) : error && !data ? (
-            <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-4 text-sm text-rose-300">
+            <div className="rounded-xl bg-rose-50 border border-rose-200 p-4 text-sm text-rose-800">
               {error}
             </div>
           ) : data ? (
             <>
               {error && (
-                <div className="rounded-xl bg-rose-500/10 border border-rose-500/30 p-3.5 text-xs text-rose-200 flex items-center gap-2">
-                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-400" />
+                <div className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 text-xs text-rose-800 flex items-center gap-2">
+                  <AlertCircle className="w-4 h-4 shrink-0 text-rose-600" />
                   <span>{error}</span>
                 </div>
               )}
@@ -234,11 +312,11 @@ export function CustomerClaimDetailModal({
               {/* Summary strip */}
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tl-surface-inset rounded-2xl p-4 text-xs">
                 <div>
-                  <span className="text-slate-400 block mb-1.5">Claim Status</span>
+                  <span className="text-slate-500 block mb-1.5">Claim Status</span>
                   <ClaimStatusLabel status={data.claim.status} />
                 </div>
                 <div>
-                  <span className="text-slate-400 block mb-1.5">Overall AI Assessment</span>
+                  <span className="text-slate-500 block mb-1.5">Overall AI Assessment</span>
                   <AIAssessmentLabel
                     assessment={data.claim.overall_ai_assessment}
                     isSimulated={data.claim.is_demo === 1}
@@ -246,17 +324,24 @@ export function CustomerClaimDetailModal({
                   />
                 </div>
                 <div>
-                  <span className="text-slate-400 block mb-1.5">Requested Amount</span>
-                  <span className="font-mono-tabular text-sm font-semibold text-slate-50">
+                  <span className="text-slate-500 block mb-1.5">Requested Amount</span>
+                  <span className="font-mono-tabular text-sm font-semibold text-slate-900">
                     {formatCurrency(data.claim.claim_amount)}
                   </span>
                 </div>
                 <div>
-                  <span className="text-slate-400 block mb-1.5">Refund Status</span>
+                  <span className="text-slate-500 block mb-1.5">Payment / Refund Status</span>
                   {data.refund ? (
-                    <RefundStatusLabel status={data.refund.refund_status} />
+                    <RefundStatusLabel
+                      status={data.refund.refund_status}
+                      claimStatus={data.claim.status}
+                    />
+                  ) : data.claim.status === 'Rejected' ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-700 font-medium">
+                      Not Issued (Claim Rejected)
+                    </span>
                   ) : (
-                    <span className="text-slate-400">Not initiated</span>
+                    <span className="text-slate-500">Not initiated</span>
                   )}
                 </div>
               </div>
@@ -280,22 +365,29 @@ export function CustomerClaimDetailModal({
                       void handleAdditionalFilesSelected(e.dataTransfer.files);
                     }
                   }}
-                  className={`rounded-2xl border p-5 space-y-3.5 transition-colors ${
+                  className={`rounded-2xl border p-4 sm:p-5 space-y-3.5 transition-colors ${
                     dragActive
-                      ? 'bg-violet-500/12 border-violet-400'
-                      : 'bg-amber-500/[0.06] border-amber-500/30'
+                      ? 'bg-blue-50 border-blue-400'
+                      : 'bg-amber-50/70 border-amber-200'
                   }`}
                 >
-                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-200">
-                    <AlertCircle className="w-4 h-4 text-amber-400 shrink-0" />
+                  <div className="flex items-center gap-2 text-sm font-semibold text-amber-900">
+                    <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
                     <span>Administrator Requested Additional Evidence</span>
                   </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    {data.reviews[0]?.remarks || 'Please upload clearer photographs of the product damage.'}
+                  <p className="text-xs text-slate-700 leading-relaxed">
+                    {data.reviews[0]?.remarks ||
+                      'Please upload clearer original photographs of the product damage.'}
                   </p>
+                  {extraBlocked && (
+                    <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-xs text-rose-800 flex items-center gap-2">
+                      <ShieldAlert className="w-4 h-4 text-rose-600 shrink-0" />
+                      <span>Selected photo was flagged as AI-generated. Please choose an original photograph.</span>
+                    </div>
+                  )}
                   <div className="flex flex-wrap items-center gap-3">
-                    <label className="tl-btn-secondary inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer">
-                      <ImagePlus className="w-4 h-4 text-violet-300" />
+                    <label className="tl-btn-secondary inline-flex items-center gap-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer">
+                      <ImagePlus className="w-4 h-4 text-blue-600" />
                       <span>
                         {extraFiles.length > 0
                           ? `${extraFiles.length} file(s) selected`
@@ -311,11 +403,21 @@ export function CustomerClaimDetailModal({
                     </label>
                     <button
                       type="submit"
-                      disabled={extraFiles.length === 0 || uploading}
-                      className="tl-btn-primary inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      disabled={extraFiles.length === 0 || uploading || verifyingExtra || extraBlocked}
+                      className="tl-btn-primary inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50 cursor-pointer"
                     >
-                      {uploading ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <UploadCloud className="w-3.5 h-3.5" />}
-                      <span>{uploading ? `Uploading ${uploadProgress}%` : 'Submit Evidence'}</span>
+                      {uploading || verifyingExtra ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <UploadCloud className="w-3.5 h-3.5" />
+                      )}
+                      <span>
+                        {verifyingExtra
+                          ? 'Screening...'
+                          : uploading
+                          ? `Uploading ${uploadProgress}%`
+                          : 'Submit Evidence'}
+                      </span>
                     </button>
                   </div>
                 </form>
@@ -323,12 +425,12 @@ export function CustomerClaimDetailModal({
 
               {/* Per-image AI verification report */}
               <div className="space-y-4">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="font-display font-semibold text-sm text-slate-100">
-                    Uploaded Images & AI Vision Analysis ({data.images.length})
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-display font-semibold text-sm text-slate-900">
+                    Uploaded Images & Detection Report ({data.images.length})
                   </h3>
                   {data.claim.status === 'AI Verification Pending' && (
-                    <span className="inline-flex items-center gap-1.5 text-[11px] text-violet-300 font-medium">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-blue-700 font-medium">
                       <RefreshCw className="w-3 h-3 animate-spin" />
                       <span>Auto-refreshing live status</span>
                     </span>
@@ -344,33 +446,29 @@ export function CustomerClaimDetailModal({
                       className="tl-surface-inset rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
                     >
                       <div className="md:col-span-4 space-y-2.5">
-                        <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-purple-400/20 bg-[#080414]">
+                        <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                           <img
                             src={authorizedUrl(`/api/images/${img.id}/file`)}
                             alt={`${img.view_type} view`}
                             referrerPolicy="no-referrer"
                             className="w-full h-full object-cover"
                           />
-                          <ForensicReticle
-                            scanning={isScanning}
-                            tone={toneForAssessment(img.combined_assessment)}
-                          />
                         </div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-400">
-                          <span className="capitalize font-medium text-slate-200">{img.view_type} view</span>
+                        <div className="flex items-center justify-between text-[11px] text-slate-500">
+                          <span className="capitalize font-medium text-slate-800">{img.view_type} view</span>
                           <span className="font-mono-tabular">{(img.file_size / 1024).toFixed(0)} KB</span>
                         </div>
                       </div>
 
                       <div className="md:col-span-8 space-y-3 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-purple-400/15">
+                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
                           <AIAssessmentLabel
                             assessment={img.combined_assessment}
                             isSimulated={data.claim.is_demo === 1}
                             pending={isScanning}
                           />
-                          <span className="text-slate-400 font-mono-tabular inline-flex items-center gap-1.5">
-                            <Clock className="w-3 h-3 text-slate-500" />
+                          <span className="text-slate-500 font-mono-tabular inline-flex items-center gap-1.5">
+                            <Clock className="w-3 h-3 text-slate-400" />
                             <span>
                               {data.claim.status === 'AI Verification Pending' && !img.verified_at
                                 ? 'Analyzing...'
@@ -387,8 +485,8 @@ export function CustomerClaimDetailModal({
                         />
 
                         {img.decision_rule_notes && (
-                          <p className="text-slate-400 leading-relaxed">
-                            <span className="text-slate-200 font-medium">Review Guidance: </span>
+                          <p className="text-slate-600 leading-relaxed">
+                            <span className="text-slate-900 font-medium">Review Guidance: </span>
                             {img.decision_rule_notes}
                           </p>
                         )}
@@ -400,14 +498,14 @@ export function CustomerClaimDetailModal({
 
               {/* Admin review history */}
               <div className="space-y-3">
-                <h3 className="font-display font-semibold text-sm text-slate-100">
+                <h3 className="font-display font-semibold text-sm text-slate-900">
                   Administrator Review History
                 </h3>
                 {data.reviews.length === 0 ? (
-                  <div className="tl-surface-inset rounded-xl p-4 text-xs text-slate-400 flex items-center gap-2.5">
-                    <ShieldCheck className="w-4 h-4 text-violet-400 shrink-0" />
+                  <div className="tl-surface-inset rounded-xl p-4 text-xs text-slate-600 flex items-center gap-2.5">
+                    <ShieldCheck className="w-4 h-4 text-blue-600 shrink-0" />
                     <span>
-                      Awaiting authorized administrator review. AI outputs serve only as supporting evidence.
+                      Awaiting authorized administrator review. Detection outputs serve only as supporting evidence.
                     </span>
                   </div>
                 ) : (
@@ -418,18 +516,18 @@ export function CustomerClaimDetailModal({
                         className="tl-surface-inset rounded-xl p-4 text-xs space-y-1.5"
                       >
                         <div className="flex flex-wrap items-center justify-between gap-2">
-                          <span className="font-semibold text-slate-100">
+                          <span className="font-semibold text-slate-900">
                             Decision: {rev.decision} · Reviewed by {rev.admin_name}
                           </span>
-                          <span className="font-mono-tabular text-slate-400">
+                          <span className="font-mono-tabular text-slate-500">
                             {formatDateTime(rev.reviewed_at)}
                           </span>
                         </div>
                         {rev.reason && (
-                          <div className="text-rose-300">Reason: {rev.reason}</div>
+                          <div className="text-rose-700 font-medium">Reason: {rev.reason}</div>
                         )}
                         {rev.remarks && (
-                          <div className="text-slate-300 leading-relaxed">Remarks: {rev.remarks}</div>
+                          <div className="text-slate-700 leading-relaxed">Remarks: {rev.remarks}</div>
                         )}
                       </div>
                     ))}
@@ -440,6 +538,58 @@ export function CustomerClaimDetailModal({
           ) : null}
         </div>
       </div>
+
+      {/* AI-Generated Image Detection Blocking Popup */}
+      {aiBlockPopup.open && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="fixed inset-0 z-[60] bg-slate-900/55 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div className="bg-white border border-rose-200 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
+                  <ShieldAlert className="w-5 h-5" />
+                </div>
+                <h3 className="font-display font-bold text-base text-slate-900">
+                  {aiBlockPopup.title}
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAiBlockPopup((p) => ({ ...p, open: false }))}
+                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
+                aria-label="Close warning"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <p className="text-sm text-slate-700 leading-relaxed">{aiBlockPopup.message}</p>
+            {aiBlockPopup.flagged.length > 0 && (
+              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1">
+                <div className="font-semibold">Flagged image(s):</div>
+                <ul className="list-disc list-inside space-y-0.5">
+                  {aiBlockPopup.flagged.map((item, idx) => (
+                    <li key={idx} className="break-all">
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div className="flex justify-end">
+              <button
+                type="button"
+                onClick={() => setAiBlockPopup((p) => ({ ...p, open: false }))}
+                className="tl-btn-primary min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold cursor-pointer w-full sm:w-auto"
+              >
+                Upload Original Photograph
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

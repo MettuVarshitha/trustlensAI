@@ -24,11 +24,11 @@ interface AnalyticsPayload {
   refundByStatus: Array<{ status: string; count: number; amount: number }>;
 }
 
-const DARK_TOOLTIP = {
-  backgroundColor: 'rgba(18, 10, 40, 0.96)',
-  titleColor: '#F8F7FF',
-  bodyColor: '#DDD6FE',
-  borderColor: 'rgba(168, 85, 247, 0.45)',
+const LIGHT_TOOLTIP = {
+  backgroundColor: '#FFFFFF',
+  titleColor: '#0F172A',
+  bodyColor: '#334155',
+  borderColor: '#CBD5E1',
   borderWidth: 1,
   padding: 12,
   cornerRadius: 10,
@@ -81,45 +81,45 @@ export function AdminAnalyticsView() {
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         <div className="tl-card rounded-2xl p-5 flex items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-400">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
               <span>Total Images Analyzed</span>
               {data.demoMode && <DemoDataTag />}
             </div>
-            <div className="text-2xl font-bold font-mono-tabular text-slate-50 mt-2">
+            <div className="text-2xl font-bold font-mono-tabular text-slate-900 mt-2">
               {data.modelAvailability.total_images_analyzed || 0}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
             <ImageIcon className="w-5 h-5" />
           </div>
         </div>
 
         <div className="tl-card rounded-2xl p-5 flex items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-400">
-              <span>AI Vision Analyzed</span>
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <span>Automated Verification Runs</span>
               {data.demoMode && <SimulatedTag />}
             </div>
-            <div className="text-2xl font-bold font-mono-tabular text-indigo-300 mt-2">
+            <div className="text-2xl font-bold font-mono-tabular text-blue-700 mt-2">
               {data.modelAvailability.openai_runs || 0}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-300 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-sky-50 border border-sky-200 text-sky-600 flex items-center justify-center shrink-0">
             <ScanSearch className="w-5 h-5" />
           </div>
         </div>
 
         <div className="tl-card rounded-2xl p-5 flex items-center justify-between gap-4">
           <div>
-            <div className="flex items-center gap-2 text-xs text-slate-400">
+            <div className="flex items-center gap-2 text-xs text-slate-500">
               <span>Flagged / Manual Review</span>
               {data.demoMode && <SimulatedTag />}
             </div>
-            <div className="text-2xl font-bold font-mono-tabular text-amber-300 mt-2">
+            <div className="text-2xl font-bold font-mono-tabular text-amber-700 mt-2">
               {data.modelAvailability.manual_review_flagged || 0}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 flex items-center justify-center shrink-0">
+          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
             <AlertTriangle className="w-5 h-5" />
           </div>
         </div>
@@ -127,24 +127,24 @@ export function AdminAnalyticsView() {
 
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="tl-card rounded-2xl p-5">
-          <h2 className="font-display font-semibold text-sm text-slate-100">
+          <h2 className="font-display font-semibold text-sm text-slate-900">
             Monthly Image Uploads Trend
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
             Product evidence photos uploaded per month
           </p>
           <MonthlyUploadChart data={data.monthlyUploads || []} />
         </div>
 
         <div className="tl-card rounded-2xl p-5">
-          <h2 className="font-display font-semibold text-sm text-slate-100">
+          <h2 className="font-display font-semibold text-sm text-slate-900">
             Monthly Claim Decisions Trend
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
             Total vs Accepted vs Rejected claims grouped by submission month
           </p>
           {data.monthlyClaims.length === 0 ? (
-            <div className="h-56 flex items-center justify-center text-xs text-slate-400">
+            <div className="h-56 flex items-center justify-center text-xs text-slate-500">
               No monthly claim history available yet.
             </div>
           ) : (
@@ -156,7 +156,7 @@ export function AdminAnalyticsView() {
                     {
                       label: 'Total Claims',
                       data: data.monthlyClaims.map((m) => m.total),
-                      backgroundColor: '#A855F7',
+                      backgroundColor: '#2563EB',
                       borderRadius: 6,
                     },
                     {
@@ -168,7 +168,7 @@ export function AdminAnalyticsView() {
                     {
                       label: 'Rejected',
                       data: data.monthlyClaims.map((m) => m.rejected),
-                      backgroundColor: '#F43F5E',
+                      backgroundColor: '#E11D48',
                       borderRadius: 6,
                     },
                   ],
@@ -177,17 +177,17 @@ export function AdminAnalyticsView() {
                   responsive: true,
                   maintainAspectRatio: false,
                   plugins: {
-                    tooltip: DARK_TOOLTIP,
+                    tooltip: LIGHT_TOOLTIP,
                     legend: {
-                      labels: { color: '#DDD6FE', boxWidth: 10, font: { size: 11 } },
+                      labels: { color: '#334155', boxWidth: 10, font: { size: 11 } },
                     },
                   },
                   scales: {
-                    x: { grid: { display: false }, ticks: { color: '#A799CC', font: { size: 11 } } },
+                    x: { grid: { display: false }, ticks: { color: '#64748B', font: { size: 11 } } },
                     y: {
                       beginAtZero: true,
-                      grid: { color: 'rgba(167, 139, 250, 0.1)' },
-                      ticks: { color: '#A799CC', precision: 0, font: { size: 11 } },
+                      grid: { color: 'rgba(148, 163, 184, 0.25)' },
+                      ticks: { color: '#64748B', precision: 0, font: { size: 11 } },
                     },
                   },
                 }}
@@ -197,14 +197,14 @@ export function AdminAnalyticsView() {
         </div>
 
         <div className="tl-card rounded-2xl p-5">
-          <h2 className="font-display font-semibold text-sm text-slate-100">
+          <h2 className="font-display font-semibold text-sm text-slate-900">
             Monthly Simulated Refunds Trend
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
             Total simulated refund dollar volume initiated per month
           </p>
           {!data.monthlyRefunds || data.monthlyRefunds.length === 0 ? (
-            <div className="h-56 flex items-center justify-center text-xs text-slate-400">
+            <div className="h-56 flex items-center justify-center text-xs text-slate-500">
               No monthly refund history available yet.
             </div>
           ) : (
@@ -216,7 +216,7 @@ export function AdminAnalyticsView() {
                     {
                       label: 'Refund Amount ($)',
                       data: data.monthlyRefunds.map((m) => m.amount),
-                      backgroundColor: '#A855F7',
+                      backgroundColor: '#2563EB',
                       borderRadius: 6,
                       maxBarThickness: 42,
                     },
@@ -226,15 +226,15 @@ export function AdminAnalyticsView() {
                   responsive: true,
                   maintainAspectRatio: false,
                   plugins: {
-                    tooltip: DARK_TOOLTIP,
+                    tooltip: LIGHT_TOOLTIP,
                     legend: { display: false },
                   },
                   scales: {
-                    x: { grid: { display: false }, ticks: { color: '#A799CC', font: { size: 11 } } },
+                    x: { grid: { display: false }, ticks: { color: '#64748B', font: { size: 11 } } },
                     y: {
                       beginAtZero: true,
-                      grid: { color: 'rgba(167, 139, 250, 0.1)' },
-                      ticks: { color: '#A799CC', font: { size: 11 } },
+                      grid: { color: 'rgba(148, 163, 184, 0.25)' },
+                      ticks: { color: '#64748B', font: { size: 11 } },
                     },
                   },
                 }}
@@ -245,12 +245,12 @@ export function AdminAnalyticsView() {
 
         <div className="tl-card rounded-2xl p-5">
           <div className="flex items-center justify-between gap-2">
-            <h2 className="font-display font-semibold text-sm text-slate-100">
-              AI Detection Outcome Distribution
+            <h2 className="font-display font-semibold text-sm text-slate-900">
+              Detection Outcome Distribution
             </h2>
             {data.demoMode && <SimulatedTag />}
           </div>
-          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
             {data.demoMode
               ? 'Simulated classification counts across demo product photos'
               : 'Classification counts across all analyzed product photos'}
@@ -259,24 +259,24 @@ export function AdminAnalyticsView() {
         </div>
 
         <div className="tl-card rounded-2xl p-5">
-          <h2 className="font-display font-semibold text-sm text-slate-100">
+          <h2 className="font-display font-semibold text-sm text-slate-900">
             Refund Volume by Status
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
             Simulated refund amounts distributed across processing stages
           </p>
           <RefundAnalyticsChart data={data.refundByStatus} />
         </div>
 
         <div className="tl-card rounded-2xl p-5">
-          <h2 className="font-display font-semibold text-sm text-slate-100">
+          <h2 className="font-display font-semibold text-sm text-slate-900">
             Return Claims by Product Category
           </h2>
-          <p className="text-xs text-slate-400 mt-0.5 mb-4">
+          <p className="text-xs text-slate-500 mt-0.5 mb-4">
             Claim counts and requested refund totals grouped by merchandise category
           </p>
           {data.categoryDistribution.length === 0 ? (
-            <div className="h-56 flex items-center justify-center text-xs text-slate-400">
+            <div className="h-56 flex items-center justify-center text-xs text-slate-500">
               No category data yet.
             </div>
           ) : (
@@ -286,17 +286,17 @@ export function AdminAnalyticsView() {
                 return (
                   <div key={cat.category} className="space-y-1.5">
                     <div className="flex items-center justify-between gap-4">
-                      <span className="text-slate-200 font-medium truncate">{cat.category}</span>
-                      <span className="font-mono-tabular text-slate-300 shrink-0">
+                      <span className="text-slate-800 font-medium truncate">{cat.category}</span>
+                      <span className="font-mono-tabular text-slate-600 shrink-0">
                         {cat.count} {cat.count === 1 ? 'claim' : 'claims'} ·{' '}
-                        <span className="text-violet-200 font-semibold">
+                        <span className="text-blue-700 font-semibold">
                           {formatCurrency(cat.total_amount)}
                         </span>
                       </span>
                     </div>
-                    <div className="w-full h-1.5 rounded-full bg-[#0E0722] border border-purple-400/15 overflow-hidden">
+                    <div className="w-full h-1.5 rounded-full bg-slate-200 overflow-hidden">
                       <div
-                        className="h-full rounded-full bg-gradient-to-r from-violet-600 via-purple-500 to-fuchsia-400"
+                        className="h-full rounded-full bg-blue-600"
                         style={{ width: `${widthPct}%` }}
                       />
                     </div>

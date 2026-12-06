@@ -27,19 +27,19 @@ ChartJS.register(
 );
 
 const commonGrid = {
-  color: 'rgba(167, 139, 250, 0.1)',
+  color: 'rgba(148, 163, 184, 0.25)',
 };
 
 const commonTicks = {
-  color: '#A799CC',
+  color: '#64748B',
   font: { family: "'JetBrains Mono', monospace", size: 11 },
 };
 
 const commonTooltip = {
-  backgroundColor: 'rgba(18, 10, 40, 0.96)',
-  titleColor: '#F8F7FF',
-  bodyColor: '#DDD6FE',
-  borderColor: 'rgba(168, 85, 247, 0.45)',
+  backgroundColor: '#FFFFFF',
+  titleColor: '#0F172A',
+  bodyColor: '#334155',
+  borderColor: '#CBD5E1',
   borderWidth: 1,
   padding: 12,
   cornerRadius: 10,
@@ -52,7 +52,7 @@ export function MonthlyUploadChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-purple-200/60">
+      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
         No image upload records yet. Trends populate automatically from live submissions.
       </div>
     );
@@ -67,11 +67,11 @@ export function MonthlyUploadChart({
             {
               label: 'Uploaded Images',
               data: data.map((d) => d.count),
-              borderColor: '#A855F7',
-              backgroundColor: 'rgba(168, 85, 247, 0.2)',
+              borderColor: '#2563EB',
+              backgroundColor: 'rgba(37, 99, 235, 0.12)',
               borderWidth: 2.5,
-              pointBackgroundColor: '#DDD6FE',
-              pointBorderColor: '#120A28',
+              pointBackgroundColor: '#2563EB',
+              pointBorderColor: '#FFFFFF',
               pointBorderWidth: 2,
               pointRadius: 4.5,
               pointHoverRadius: 6.5,
@@ -109,7 +109,7 @@ export function ClaimStatusDoughnut({
   const total = accepted + rejected + pending;
   if (total === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-purple-200/60">
+      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
         No claims submitted yet.
       </div>
     );
@@ -123,10 +123,10 @@ export function ClaimStatusDoughnut({
           datasets: [
             {
               data: [accepted, rejected, pending],
-              backgroundColor: ['#10B981', '#F43F5E', '#A855F7'],
-              hoverBackgroundColor: ['#34D399', '#FB7185', '#C084FC'],
-              borderColor: 'rgba(18, 10, 40, 0.9)',
-              borderWidth: 4,
+              backgroundColor: ['#10B981', '#E11D48', '#2563EB'],
+              hoverBackgroundColor: ['#059669', '#BE123C', '#1D4ED8'],
+              borderColor: '#FFFFFF',
+              borderWidth: 3,
             },
           ],
         }}
@@ -137,7 +137,7 @@ export function ClaimStatusDoughnut({
           plugins: {
             legend: {
               position: 'bottom',
-              labels: { color: '#DDD6FE', boxWidth: 10, padding: 16, font: { size: 12 } },
+              labels: { color: '#334155', boxWidth: 10, padding: 16, font: { size: 12 } },
             },
             tooltip: commonTooltip,
           },
@@ -154,17 +154,17 @@ export function AIPredictionBarChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-purple-200/60">
+      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
         No image detection records yet.
       </div>
     );
   }
 
   const colorFor = (label: string) => {
-    if (label === 'Likely AI-Generated') return '#F43F5E';
+    if (label === 'Likely AI-Generated') return '#E11D48';
     if (label === 'Likely Genuine') return '#10B981';
     if (label.startsWith('Uncertain')) return '#F59E0B';
-    return '#8B5CF6';
+    return '#64748B';
   };
 
   return (
@@ -208,7 +208,7 @@ export function RefundAnalyticsChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-purple-200/60">
+      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
         No refund records created yet.
       </div>
     );
@@ -216,9 +216,9 @@ export function RefundAnalyticsChart({
 
   const colorMap: Record<string, string> = {
     Pending: '#F59E0B',
-    Processing: '#A855F7',
+    Processing: '#2563EB',
     Completed: '#10B981',
-    Failed: '#F43F5E',
+    Failed: '#E11D48',
   };
 
   return (
@@ -230,7 +230,7 @@ export function RefundAnalyticsChart({
             {
               label: 'Refund Amount ($)',
               data: data.map((d) => d.amount),
-              backgroundColor: data.map((d) => colorMap[d.status] || '#A855F7'),
+              backgroundColor: data.map((d) => colorMap[d.status] || '#2563EB'),
               borderRadius: 8,
               maxBarThickness: 44,
             },
@@ -265,7 +265,7 @@ export function CustomerActivityDoughnut({
   const total = accepted + pending + rejected;
   if (total === 0) {
     return (
-      <div className="h-52 flex items-center justify-center text-xs text-purple-200/60">
+      <div className="h-52 flex items-center justify-center text-xs text-slate-500">
         No return claims submitted yet.
       </div>
     );
@@ -279,10 +279,10 @@ export function CustomerActivityDoughnut({
           datasets: [
             {
               data: [accepted, pending, rejected],
-              backgroundColor: ['#10B981', '#A855F7', '#F43F5E'],
-              hoverBackgroundColor: ['#34D399', '#C084FC', '#FB7185'],
-              borderColor: 'rgba(18, 10, 40, 0.9)',
-              borderWidth: 4,
+              backgroundColor: ['#10B981', '#2563EB', '#E11D48'],
+              hoverBackgroundColor: ['#059669', '#1D4ED8', '#BE123C'],
+              borderColor: '#FFFFFF',
+              borderWidth: 3,
             },
           ],
         }}
@@ -297,8 +297,8 @@ export function CustomerActivityDoughnut({
         }}
       />
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span className="text-[11px] font-medium text-purple-200/70">Total Claims</span>
-        <span className="font-mono-tabular text-2xl font-bold text-white leading-tight mt-0.5">
+        <span className="text-[11px] font-medium text-slate-500">Total Claims</span>
+        <span className="font-mono-tabular text-2xl font-bold text-slate-900 leading-tight mt-0.5">
           {total}
         </span>
       </div>
@@ -319,7 +319,7 @@ export function CustomerMonthlyActivityChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-52 flex items-center justify-center text-xs text-purple-200/60">
+      <div className="h-52 flex items-center justify-center text-xs text-slate-500">
         Monthly claim activity will appear once you submit return claims.
       </div>
     );
@@ -341,14 +341,14 @@ export function CustomerMonthlyActivityChart({
             {
               label: 'Pending',
               data: data.map((d) => d.pending),
-              backgroundColor: '#A855F7',
+              backgroundColor: '#2563EB',
               borderRadius: 6,
               maxBarThickness: 24,
             },
             {
               label: 'Rejected',
               data: data.map((d) => d.rejected),
-              backgroundColor: '#F43F5E',
+              backgroundColor: '#E11D48',
               borderRadius: 6,
               maxBarThickness: 24,
             },
