@@ -556,21 +556,77 @@ function sanitizeTruthScanFilename(originalFilename: string, ext: string): strin
   return `${base || 'evidence'}${ext}`;
 }
 
-function buildTruthScanStorageUrl(presignedUrl: string, filePath: string): string {
-  if (/^https?:\/\//i.test(filePath)) {
-    return filePath;
+function sanitizeUrlForLog(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl);
+    return `${parsed.origin}${parsed.pathname}`;
+  } catch {
+    return '[invalid-url]';
   }
-  const cleanFilePath = filePath.replace(/^\/+/, '');
+}
+
+function sanitizeErrorTextForLog(rawText: string, maxLen = 180): string {
+  const cleaned = String(rawText || '')
+    .replace(/\s+/g, ' ')
+    .replace(/\?[^\s"'<>]+/g, '?[redacted]')
+    .trim();
+  return cleaned.slice(0, maxLen);
+}
+
+export function buildTruthScanStorageUrl(presignedUrl: string, filePath?: string | null): string {
+  const rawFilePath = (filePath || '').trim();
+  const cleanFilePath = rawFilePath.replace(/^\/+/, '');
   try {
     const parsed = new URL(presignedUrl);
     const parsedPath = parsed.pathname.replace(/^\/+/, '');
-    if (parsedPath.endsWith(cleanFilePath)) {
+    // Preserve the exact bucket and object key path uploaded via PUT presigned_url.
+    if (parsedPath) {
       return `${parsed.origin}/${parsedPath}`;
     }
-    return `${parsed.origin}/${cleanFilePath}`;
+    if (/^https?:\/\//i.test(rawFilePath)) {
+      return rawFilePath;
+    }
+    return cleanFilePath ? `${parsed.origin}/${cleanFilePath}` : parsed.origin;
   } catch {
+    if (/^https?:\/\//i.test(rawFilePath)) {
+      return rawFilePath;
+    }
     return `https://ai-image-detector-prod.nyc3.digitaloceanspaces.com/${cleanFilePath}`;
   }
+}
+
+export function buildTruthScanPutHeaders(
+  presignedUrl: string,
+  contentType: string
+): { headers: Record<string, string>; signedHeaderNames: string[] } {
+  const headers: Record<string, string> = {
+    'Content-Type': contentType,
+  };
+  let signedHeaderNames: string[] = [];
+
+  try {
+    const parsed = new URL(presignedUrl);
+    let signedHeadersRaw = '';
+    for (const [k, v] of parsed.searchParams.entries()) {
+      if (k.toLowerCase() === 'x-amz-signedheaders') {
+        signedHeadersRaw = v;
+        break;
+      }
+    }
+    if (signedHeadersRaw) {
+      signedHeaderNames = signedHeadersRaw
+        .split(';')
+        .map((h) => h.trim().toLowerCase())
+        .filter(Boolean);
+      if (signedHeaderNames.includes('x-amz-acl')) {
+        headers['x-amz-acl'] = 'private';
+      }
+    }
+  } catch {
+    // Keep minimal Content-Type header if URL parsing fails
+  }
+
+  return { headers, signedHeaderNames };
 }
 
 async function fetchWithTimeout(
@@ -645,6 +701,9 @@ async function submitFileToTruthScan(
 
     if (presignRes.status === 429) {
       const retryAfter = presignRes.headers.get('X-RateLimit-Retry-After') || 'a few seconds';
+      console.warn(
+        `[TrustLens AI][TruthScan] /get-presigned-url rate limited (429, retryAfter=${retryAfter}) for ${safeName}.`
+      );
       return {
         ok: false,
         jobId: null,
@@ -655,37 +714,59 @@ async function submitFileToTruthScan(
 
     if (!presignRes.ok) {
       const errText = await presignRes.text().catch(() => '');
+      const safeErr = sanitizeErrorTextForLog(errText);
+      console.warn(
+        `[TrustLens AI][TruthScan] /get-presigned-url failed (HTTP ${presignRes.status}) for ${safeName}: ${safeErr || '(empty)'}`
+      );
       return {
         ok: false,
         jobId: null,
         terminalStatus: 'unavailable',
-        errorMessage: `TruthScan presigned URL failed (HTTP ${presignRes.status}): ${errText.slice(0, 180)}`,
+        errorMessage: `TruthScan presigned URL failed (HTTP ${presignRes.status}): ${safeErr}`,
       };
     }
 
-    const presignJson = (await presignRes.json()) as {
+    const presignJson = (await presignRes.json().catch(() => null)) as {
       presigned_url?: string;
       file_path?: string;
-    };
-    if (!presignJson?.presigned_url || !presignJson?.file_path) {
+    } | null;
+    if (!presignJson?.presigned_url) {
+      console.warn(
+        `[TrustLens AI][TruthScan] /get-presigned-url missing presigned_url for ${safeName}.`
+      );
       return {
         ok: false,
         jobId: null,
         terminalStatus: 'unavailable',
-        errorMessage: 'TruthScan did not return presigned_url and file_path.',
+        errorMessage: 'TruthScan did not return a presigned_url.',
+      };
+    }
+
+    const storageUrl = buildTruthScanStorageUrl(presignJson.presigned_url, presignJson.file_path);
+    const safeStorageUrl = sanitizeUrlForLog(storageUrl);
+    if (!/^https?:\/\/[^/]+\/.+/i.test(storageUrl)) {
+      console.warn(
+        `[TrustLens AI][TruthScan] Presigned URL missing bucket/object path (${safeStorageUrl}) for ${safeName}.`
+      );
+      return {
+        ok: false,
+        jobId: null,
+        terminalStatus: 'unavailable',
+        errorMessage: 'TruthScan returned an invalid storage presigned URL.',
       };
     }
 
     // Step 2: Direct PUT upload to object storage (empty body on 200/204)
+    const { headers: putHeaders, signedHeaderNames } = buildTruthScanPutHeaders(
+      presignJson.presigned_url,
+      contentType
+    );
     let fileBuffer: Buffer | null = fs.readFileSync(filePath);
     let putRes: Response;
     try {
       putRes = await fetchWithTimeout(presignJson.presigned_url, {
         method: 'PUT',
-        headers: {
-          'Content-Type': contentType,
-          'x-amz-acl': 'private',
-        },
+        headers: putHeaders,
         body: new Uint8Array(fileBuffer),
       });
     } finally {
@@ -694,16 +775,21 @@ async function submitFileToTruthScan(
     }
 
     if (!putRes.ok) {
+      const putErrText = await putRes.text().catch(() => '');
+      const safePutErr = sanitizeErrorTextForLog(putErrText);
+      console.warn(
+        `[TrustLens AI][TruthScan] Storage PUT failed (HTTP ${putRes.status}) at ${safeStorageUrl} | contentType=${contentType} | signedHeaders=${signedHeaderNames.join(';') || 'none'} | body=${safePutErr || '(empty)'}`
+      );
       return {
         ok: false,
         jobId: null,
         terminalStatus: 'unavailable',
-        errorMessage: `TruthScan storage upload failed (HTTP ${putRes.status}).`,
+        errorMessage: `TruthScan storage upload failed (HTTP ${putRes.status})${safePutErr ? `: ${safePutErr}` : '.'}`,
       };
     }
+    await putRes.body?.cancel().catch(() => {});
 
-    // Step 3: Trigger /detect job
-    const storageUrl = buildTruthScanStorageUrl(presignJson.presigned_url, presignJson.file_path);
+    // Step 3: Trigger /detect job against exact uploaded storage object URL
     const detectRes = await fetchWithTimeout(`${baseUrl}/detect`, {
       method: 'POST',
       headers: {
@@ -723,6 +809,9 @@ async function submitFileToTruthScan(
 
     if (detectRes.status === 429) {
       const retryAfter = detectRes.headers.get('X-RateLimit-Retry-After') || 'a few seconds';
+      console.warn(
+        `[TrustLens AI][TruthScan] /detect rate limited (429, retryAfter=${retryAfter}) for ${safeStorageUrl}.`
+      );
       return {
         ok: false,
         jobId: null,
@@ -742,8 +831,11 @@ async function submitFileToTruthScan(
     if (!detectRes.ok || typeof detectJson.id !== 'string' || !detectJson.id) {
       const apiErr =
         typeof detectJson.error === 'string'
-          ? detectJson.error
-          : detectText.slice(0, 180) || `HTTP ${detectRes.status}`;
+          ? sanitizeErrorTextForLog(detectJson.error)
+          : sanitizeErrorTextForLog(detectText) || `HTTP ${detectRes.status}`;
+      console.warn(
+        `[TrustLens AI][TruthScan] /detect rejected (HTTP ${detectRes.status}) for ${safeStorageUrl}: ${apiErr}`
+      );
       return {
         ok: false,
         jobId: null,
@@ -757,6 +849,10 @@ async function submitFileToTruthScan(
       jobId: detectJson.id,
     };
   } catch (err) {
+    const safeMsg = sanitizeErrorTextForLog(
+      err instanceof Error ? `${err.name}: ${err.message}` : 'TruthScan request failed.'
+    );
+    console.warn(`[TrustLens AI][TruthScan] Upload/detect exception for ${safeName}: ${safeMsg}`);
     return {
       ok: false,
       jobId: null,
@@ -804,9 +900,14 @@ async function queryTruthScanJobOnce(
     }
 
     if (!res.ok) {
+      const errText = await res.text().catch(() => '');
+      const safeErr = sanitizeErrorTextForLog(errText);
+      console.warn(
+        `[TrustLens AI][TruthScan] /query HTTP ${res.status} for job ${jobId}: ${safeErr || '(empty)'}`
+      );
       return {
         kind: 'transient_error',
-        errorMessage: `TruthScan /query returned HTTP ${res.status}.`,
+        errorMessage: `TruthScan /query returned HTTP ${res.status}${safeErr ? `: ${safeErr}` : '.'}`,
       };
     }
 
@@ -922,6 +1023,10 @@ async function queryTruthScanJobOnce(
       errorMessage: `Unexpected TruthScan status "${statusStr}".`,
     };
   } catch (err) {
+    const safeMsg = sanitizeErrorTextForLog(
+      err instanceof Error ? `${err.name}: ${err.message}` : 'TruthScan /query request failed.'
+    );
+    console.warn(`[TrustLens AI][TruthScan] /query exception for job ${jobId}: ${safeMsg}`);
     return {
       kind: 'transient_error',
       errorMessage: err instanceof Error ? err.message : 'TruthScan /query request failed.',
@@ -1051,7 +1156,7 @@ async function saveTruthScanState(
       .maybeSingle();
 
     if (existing) {
-      await admin
+      const { error } = await admin
         .from('ai_detection_results')
         .update({
           univfd_available: fields.univfd_available,
@@ -1061,8 +1166,14 @@ async function saveTruthScanState(
           verified_at: new Date().toISOString(),
         })
         .eq('image_id', imageId);
+      if (error) {
+        console.error(
+          `[TrustLens AI][TruthScan] Failed updating ai_detection_results for image ${imageId}:`,
+          error.message
+        );
+      }
     } else {
-      await admin.from('ai_detection_results').insert({
+      const { error } = await admin.from('ai_detection_results').insert({
         image_id: imageId,
         claim_id: claimId,
         smaug_available: false,
@@ -1079,6 +1190,12 @@ async function saveTruthScanState(
         model_status_message: 'TruthScan Verification Pending',
         is_demo: false,
       });
+      if (error) {
+        console.error(
+          `[TrustLens AI][TruthScan] Failed inserting ai_detection_results for image ${imageId}:`,
+          error.message
+        );
+      }
     }
     return;
   }
@@ -1811,7 +1928,12 @@ export function enqueueTruthScanImageProcessing(imageId: number): Promise<void> 
 export function enqueueTruthScanForClaimImages(imageIds: number[]): void {
   for (const id of imageIds) {
     if (Number.isFinite(id) && id > 0) {
-      void enqueueTruthScanImageProcessing(id);
+      void enqueueTruthScanImageProcessing(id).catch((err) => {
+        console.error(
+          `[TrustLens AI][TruthScan] Unhandled pipeline error for image ${id}:`,
+          err instanceof Error ? err.message : err
+        );
+      });
     }
   }
 }
@@ -2055,7 +2177,12 @@ export async function reverifyClaimWithTruthScanFirst(claimId: number): Promise<
       await saveTruthScanState(row.imageId, claimId, resetRecord);
     }
     queuedCount += 1;
-    void enqueueTruthScanImageProcessing(row.imageId);
+    void enqueueTruthScanImageProcessing(row.imageId).catch((err) => {
+      console.error(
+        `[TrustLens AI][TruthScan] Unhandled reverify pipeline error for image ${row.imageId}:`,
+        err instanceof Error ? err.message : err
+      );
+    });
   }
 
   if (queuedCount === 0) {
