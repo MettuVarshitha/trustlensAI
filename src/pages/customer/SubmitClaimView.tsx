@@ -466,11 +466,50 @@ export function SubmitClaimView({
     );
   };
 
+  const activeStepMeta = steps[step - 1] || steps[0];
+
   return (
-    <div className="max-w-4xl mx-auto space-y-6">
-      {/* Step progress header */}
-      <div className="tl-card rounded-2xl p-4 sm:p-5">
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
+      {/* Step progress header — compact progress bar on mobile, 4-card stepper on sm+ */}
+      <div className="tl-card rounded-2xl p-3.5 sm:p-5">
+        {/* Mobile compact stepper */}
+        <div className="sm:hidden space-y-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="w-7 h-7 rounded-lg bg-blue-600 text-white text-xs font-mono-tabular font-semibold flex items-center justify-center shrink-0">
+                {step}
+              </span>
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-900 truncate">
+                  {activeStepMeta.title}
+                </div>
+                <div className="text-[11px] text-slate-500 truncate">
+                  {activeStepMeta.subtitle}
+                </div>
+              </div>
+            </div>
+            <span className="font-mono-tabular text-[11px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 px-2 py-0.5 rounded-md shrink-0">
+              {step} / {steps.length}
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {steps.map((s) => (
+              <div
+                key={s.num}
+                className={`h-1.5 rounded-full transition-colors ${
+                  step > s.num
+                    ? 'bg-emerald-500'
+                    : step === s.num
+                    ? 'bg-blue-600'
+                    : 'bg-slate-200'
+                }`}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Tablet/Desktop 4-step header (preserved) */}
+        <div className="hidden sm:grid sm:grid-cols-4 gap-3">
           {steps.map((s) => {
             const completed = step > s.num;
             const current = step === s.num;
@@ -498,9 +537,7 @@ export function SubmitClaimView({
                 </div>
                 <div className="min-w-0">
                   <div className="text-xs font-semibold truncate">{s.title}</div>
-                  <div className="text-[11px] text-slate-500 truncate hidden sm:block">
-                    {s.subtitle}
-                  </div>
+                  <div className="text-[11px] text-slate-500 truncate">{s.subtitle}</div>
                 </div>
               </div>
             );
@@ -511,14 +548,14 @@ export function SubmitClaimView({
       {error && (
         <div
           role="alert"
-          className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-sm text-rose-800"
+          className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 sm:p-4 flex items-start gap-2.5 sm:gap-3 text-xs sm:text-sm text-rose-800"
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
           <span>{error}</span>
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="tl-card rounded-2xl p-5 sm:p-7 space-y-6">
+      <form onSubmit={handleSubmit} className="tl-card rounded-2xl p-4 sm:p-7 space-y-5 sm:space-y-6">
         {step === 1 && (
           <div className="space-y-5">
             <div className="pb-4 border-b border-slate-200">
@@ -543,7 +580,7 @@ export function SubmitClaimView({
                   value={productName}
                   onChange={(e) => setProductName(e.target.value)}
                   placeholder="e.g., Sony WH-1000XM5 Wireless Headphones"
-                  className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+                  className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
                 />
               </div>
 
@@ -554,7 +591,7 @@ export function SubmitClaimView({
                 <select
                   value={productCategory}
                   onChange={(e) => setProductCategory(e.target.value)}
-                  className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+                  className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
                 >
                   {CATEGORIES.map((c) => (
                     <option key={c} value={c}>
@@ -570,12 +607,13 @@ export function SubmitClaimView({
                 </label>
                 <input
                   type="number"
+                  inputMode="decimal"
                   step="0.01"
                   min="1"
                   value={claimAmount}
                   onChange={(e) => setClaimAmount(e.target.value)}
                   placeholder="249.99"
-                  className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-mono-tabular"
+                  className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm font-mono-tabular"
                 />
               </div>
 
@@ -587,7 +625,7 @@ export function SubmitClaimView({
                   type="date"
                   value={purchaseDate}
                   onChange={(e) => setPurchaseDate(e.target.value)}
-                  className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-mono-tabular"
+                  className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm font-mono-tabular"
                 />
               </div>
             </div>
@@ -601,7 +639,7 @@ export function SubmitClaimView({
                 value={productDescription}
                 onChange={(e) => setProductDescription(e.target.value)}
                 placeholder="Describe model variant, color, packaging condition, and serial markings..."
-                className="tl-input w-full px-3.5 py-2.5 rounded-xl text-sm resize-y"
+                className="tl-input w-full px-3.5 py-2.5 rounded-xl text-base sm:text-sm resize-y"
               />
             </div>
           </div>
@@ -628,7 +666,7 @@ export function SubmitClaimView({
               <select
                 value={returnReason}
                 onChange={(e) => setReturnReason(e.target.value)}
-                className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+                className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
               >
                 {RETURN_REASONS.map((r) => (
                   <option key={r} value={r}>
@@ -647,7 +685,7 @@ export function SubmitClaimView({
                 value={damageDescription}
                 onChange={(e) => setDamageDescription(e.target.value)}
                 placeholder="Specify the exact location, severity, and when the issue was first discovered..."
-                className="tl-input w-full px-3.5 py-2.5 rounded-xl text-sm resize-y"
+                className="tl-input w-full px-3.5 py-2.5 rounded-xl text-base sm:text-sm resize-y"
               />
             </div>
           </div>
@@ -705,7 +743,7 @@ export function SubmitClaimView({
                         <button
                           type="button"
                           onClick={() => removeSlotFile(slot.view)}
-                          className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer shrink-0"
+                          className="min-w-[44px] min-h-[44px] -mr-1 -mt-1 flex items-center justify-center rounded-xl text-rose-600 hover:bg-rose-50 border border-transparent hover:border-rose-200 transition-colors cursor-pointer shrink-0"
                           aria-label={`Remove ${slot.label}`}
                         >
                           <Trash2 className="w-4 h-4" />
@@ -746,7 +784,7 @@ export function SubmitClaimView({
                               </span>
                             )}
                           </div>
-                          <label className="text-blue-600 hover:text-blue-700 font-medium cursor-pointer whitespace-nowrap py-1 px-2 rounded-md hover:bg-blue-50">
+                          <label className="inline-flex items-center min-h-[38px] text-blue-600 hover:text-blue-700 font-medium cursor-pointer whitespace-nowrap px-2.5 rounded-lg bg-blue-50/70 hover:bg-blue-50 shrink-0">
                             Replace
                             <input
                               type="file"
@@ -759,7 +797,7 @@ export function SubmitClaimView({
                       </div>
                     ) : (
                       <label
-                        className={`relative aspect-4/3 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2.5 p-5 text-center cursor-pointer transition-colors overflow-hidden ${
+                        className={`relative aspect-16/10 sm:aspect-4/3 rounded-xl border-2 border-dashed flex flex-col items-center justify-center gap-2 p-4 sm:p-5 text-center cursor-pointer transition-colors overflow-hidden ${
                           isDragging
                             ? 'border-blue-500 bg-blue-50'
                             : 'border-slate-300 hover:border-blue-400 bg-white hover:bg-slate-50'
@@ -770,7 +808,16 @@ export function SubmitClaimView({
                         </div>
                         <div className="space-y-0.5">
                           <span className="block text-xs font-semibold text-slate-900">
-                            {isDragging ? `Drop ${slot.label} here` : `Drag & drop or browse ${slot.label}`}
+                            {isDragging ? (
+                              `Drop ${slot.label} here`
+                            ) : (
+                              <>
+                                <span className="sm:hidden">Tap to upload {slot.label}</span>
+                                <span className="hidden sm:inline">
+                                  Drag & drop or browse {slot.label}
+                                </span>
+                              </>
+                            )}
                           </span>
                           <span className="block text-[11px] text-slate-500">
                             JPG, PNG, WEBP · up to 10 MB
@@ -900,19 +947,19 @@ export function SubmitClaimView({
           </div>
         )}
 
-        <div className="pt-5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="pt-4 sm:pt-5 border-t border-slate-200 flex items-center justify-between gap-2.5 sm:gap-3">
           {step > 1 ? (
             <button
               type="button"
               disabled={submitting}
               onClick={() => setStep((s) => s - 1)}
-              className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-50"
+              className="tl-btn-secondary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[46px] sm:min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-50"
             >
-              <ChevronLeft className="w-4 h-4" />
+              <ChevronLeft className="w-4 h-4 shrink-0" />
               <span>Previous</span>
             </button>
           ) : (
-            <div />
+            <div className="hidden sm:block" />
           )}
 
           {step < 4 ? (
@@ -920,19 +967,19 @@ export function SubmitClaimView({
               type="button"
               disabled={step === 3 && (anyVerifying || selectedImagesCount === 0)}
               onClick={goNext}
-              className="tl-btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-50"
+              className="tl-btn-primary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-50"
             >
               <span>{step === 3 && anyVerifying ? 'Validating Images...' : 'Continue'}</span>
-              <ChevronRight className="w-4 h-4" />
+              <ChevronRight className="w-4 h-4 shrink-0" />
             </button>
           ) : (
             <button
               type="submit"
               disabled={submitting || anyVerifying}
-              className="tl-btn-primary inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50"
+              className="tl-btn-primary flex-1 sm:flex-initial inline-flex items-center justify-center gap-2 min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50"
             >
-              <UploadCloud className="w-4 h-4" />
-              <span>{submitting ? 'Submitting Claim...' : 'Submit Return Claim'}</span>
+              <UploadCloud className="w-4 h-4 shrink-0" />
+              <span>{submitting ? 'Submitting...' : 'Submit Claim'}</span>
             </button>
           )}
         </div>

@@ -19,7 +19,8 @@
   html {
     background-color: #F8FAFC;
     color-scheme: light;
-    overflow-x: hidden;
+    overflow-x: clip;
+    -webkit-text-size-adjust: 100%;
   }
 
   body {
@@ -27,7 +28,8 @@
     background-color: #F8FAFC;
     color: #0F172A;
     letter-spacing: 0.002em;
-    overflow-x: hidden;
+    overflow-x: clip;
+    -webkit-tap-highlight-color: rgba(37, 99, 235, 0.08);
   }
 
   h1, h2, h3, h4, .font-display {
@@ -64,10 +66,33 @@
 }
 
 .tl-glass-header {
-  background: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(12px);
   -webkit-backdrop-filter: blur(12px);
   border-bottom: 1px solid #E2E8F0;
+}
+
+.tl-mobile-bottom-nav {
+  background: rgba(255, 255, 255, 0.96);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border-top: 1px solid #E2E8F0;
+  box-shadow: 0 -4px 18px -6px rgba(15, 23, 42, 0.08);
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.tl-pb-safe {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
+}
+
+.tl-main-mobile-pad {
+  padding-bottom: calc(5.25rem + env(safe-area-inset-bottom, 0px));
+}
+
+@media (min-width: 1024px) {
+  .tl-main-mobile-pad {
+    padding-bottom: 2rem;
+  }
 }
 
 .tl-card {

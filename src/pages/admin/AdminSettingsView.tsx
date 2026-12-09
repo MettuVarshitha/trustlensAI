@@ -113,9 +113,9 @@ export function AdminSettingsView({
   };
 
   return (
-    <div className="space-y-6 max-w-5xl">
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <form onSubmit={saveProfile} className="tl-card rounded-2xl p-5 sm:p-6 space-y-4">
+    <div className="space-y-5 sm:space-y-6 max-w-5xl">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
+        <form onSubmit={saveProfile} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
             <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
               <UserIcon className="w-4 h-4" />
@@ -149,7 +149,7 @@ export function AdminSettingsView({
                 type="email"
                 disabled
                 value={user.email}
-                className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-sm text-slate-500 cursor-not-allowed"
+                className="w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-sm text-slate-500 cursor-not-allowed"
               />
             </div>
           </div>
@@ -162,7 +162,7 @@ export function AdminSettingsView({
                 required
                 value={fullName}
                 onChange={(e) => setFullName(e.target.value)}
-                className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+                className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
               />
             </div>
           </div>
@@ -174,19 +174,19 @@ export function AdminSettingsView({
                 type="tel"
                 value={phone}
                 onChange={(e) => setPhone(e.target.value)}
-                className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+                className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
               />
             </div>
           </div>
           <button
             type="submit"
-            className="tl-btn-primary w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
+            className="tl-btn-primary w-full sm:w-auto min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
           >
             Save Profile
           </button>
         </form>
 
-        <form onSubmit={changePassword} className="tl-card rounded-2xl p-5 sm:p-6 space-y-4">
+        <form onSubmit={changePassword} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
           <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
             <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
               <Shield className="w-4 h-4" />
@@ -223,7 +223,7 @@ export function AdminSettingsView({
                 required
                 value={currentPassword}
                 onChange={(e) => setCurrentPassword(e.target.value)}
-                className="tl-input w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl text-sm"
+                className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl text-base sm:text-sm"
               />
               <button
                 type="button"
@@ -247,7 +247,7 @@ export function AdminSettingsView({
                 minLength={8}
                 value={newPassword}
                 onChange={(e) => setNewPassword(e.target.value)}
-                className="tl-input w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl text-sm"
+                className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl text-base sm:text-sm"
               />
               <button
                 type="button"
@@ -261,14 +261,14 @@ export function AdminSettingsView({
           </div>
           <button
             type="submit"
-            className="tl-btn-secondary w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
+            className="tl-btn-secondary w-full sm:w-auto min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
           >
             Rotate Password
           </button>
         </form>
       </div>
 
-      <form onSubmit={saveSettings} className="tl-card rounded-2xl p-5 sm:p-6 space-y-5">
+      <form onSubmit={saveSettings} className="tl-card rounded-2xl p-4 sm:p-6 space-y-5">
         <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
           <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
             <Settings2 className="w-4 h-4" />
@@ -305,7 +305,7 @@ export function AdminSettingsView({
               type="text"
               value={settings.platform_name || ''}
               onChange={(e) => setSettings({ ...settings, platform_name: e.target.value })}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
           <div>
@@ -316,7 +316,7 @@ export function AdminSettingsView({
               type="email"
               value={settings.support_email || ''}
               onChange={(e) => setSettings({ ...settings, support_email: e.target.value })}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
           <div>
@@ -325,11 +325,12 @@ export function AdminSettingsView({
             </label>
             <input
               type="number"
+              inputMode="numeric"
               min="1"
               max="50"
               value={settings.max_upload_mb || '10'}
               onChange={(e) => setSettings({ ...settings, max_upload_mb: e.target.value })}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-mono-tabular"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm font-mono-tabular"
             />
           </div>
           <div>
@@ -341,16 +342,16 @@ export function AdminSettingsView({
               maxLength={4}
               value={settings.currency_symbol || '$'}
               onChange={(e) => setSettings({ ...settings, currency_symbol: e.target.value })}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm font-mono-tabular"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm font-mono-tabular"
             />
           </div>
         </div>
 
-        <div className="tl-surface-inset rounded-xl p-4 text-xs flex items-start gap-3">
+        <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 text-xs flex items-start gap-3">
           <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0 mt-0.5">
             <ScanSearch className="w-4 h-4" />
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1 min-w-0">
             <div className="font-semibold text-slate-900">
               Detectra v3 Primary Engine & Secondary Vision Fallback
             </div>
@@ -362,20 +363,20 @@ export function AdminSettingsView({
 
         <button
           type="submit"
-          className="tl-btn-primary w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
+          className="tl-btn-primary w-full sm:w-auto min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer"
         >
           Save Application Settings
         </button>
       </form>
 
       {demoStatus && (
-        <div className="tl-card rounded-2xl p-5 sm:p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="flex items-center gap-3">
+        <div className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-3 min-w-0">
               <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
                 <Database className="w-4 h-4" />
               </div>
-              <div>
+              <div className="min-w-0">
                 <h2 className="font-display font-semibold text-base text-slate-900">
                   Demo Mode & Sample Dataset Controls
                 </h2>
@@ -385,7 +386,7 @@ export function AdminSettingsView({
               </div>
             </div>
             <span
-              className={`px-3 py-1 rounded-lg font-mono-tabular text-xs font-semibold border ${
+              className={`self-start sm:self-auto px-3 py-1 rounded-lg font-mono-tabular text-xs font-semibold border shrink-0 ${
                 demoStatus.demoModeEnabled
                   ? 'bg-blue-50 border-blue-200 text-blue-700'
                   : 'bg-emerald-50 border-emerald-200 text-emerald-700'
@@ -395,15 +396,15 @@ export function AdminSettingsView({
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-            <div className="tl-surface-inset rounded-xl p-4 space-y-1">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
+            <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 space-y-1">
               <div className="font-semibold text-blue-700">Isolated Demo Dataset</div>
               <div className="text-slate-700 font-mono-tabular">
                 {demoStatus.demoCounts.customers} customers · {demoStatus.demoCounts.claims} claims ·{' '}
                 {demoStatus.demoCounts.images} images · {demoStatus.demoCounts.refunds} refunds
               </div>
             </div>
-            <div className="tl-surface-inset rounded-xl p-4 space-y-1">
+            <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 space-y-1">
               <div className="font-semibold text-emerald-700">Real Customer Submissions</div>
               <div className="text-slate-700 font-mono-tabular">
                 {demoStatus.realCounts.customers} customers · {demoStatus.realCounts.claims} claims ·{' '}
@@ -412,7 +413,7 @@ export function AdminSettingsView({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
             {onToggleDemoMode && (
               <button
                 type="button"
@@ -430,7 +431,7 @@ export function AdminSettingsView({
                 type="button"
                 disabled={demoActionLoading}
                 onClick={onResetDemoData}
-                className="tl-btn-primary min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50"
+                className="tl-btn-primary min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw className={`w-3.5 h-3.5 ${demoActionLoading ? 'animate-spin' : ''}`} />
                 <span>Reset & Reload Demo Data</span>
@@ -441,7 +442,7 @@ export function AdminSettingsView({
                 type="button"
                 disabled={demoActionLoading}
                 onClick={onClearDemoData}
-                className="min-h-[44px] inline-flex items-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
+                className="min-h-[44px] inline-flex items-center justify-center gap-1.5 px-4 py-2 rounded-xl border border-rose-200 bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-medium transition-colors cursor-pointer disabled:opacity-50"
               >
                 <Trash2 className="w-3.5 h-3.5" />
                 <span>Clear Demo Data</span>

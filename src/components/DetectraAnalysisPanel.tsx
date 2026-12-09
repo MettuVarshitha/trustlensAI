@@ -117,9 +117,9 @@ export function DetectraAnalysisPanel({
     result && result.score !== null ? Math.min(100, Math.max(0, result.score * 100)) : null;
 
   return (
-    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
+    <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 space-y-2.5 text-xs min-w-0">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 min-w-0">
           <span className="inline-flex items-center gap-1.5 font-semibold text-slate-900">
             <Cpu className="w-3.5 h-3.5 text-blue-600 shrink-0" />
             <span>{DETECTRA_MODEL_DISPLAY_NAME}</span>
@@ -143,7 +143,7 @@ export function DetectraAnalysisPanel({
           type="button"
           disabled={running}
           onClick={() => runCheck(Boolean(result))}
-          className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[36px] px-3 py-1.5 rounded-lg text-[11px] font-medium cursor-pointer disabled:opacity-50"
+          className="tl-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 min-h-[40px] sm:min-h-[36px] px-3 py-1.5 rounded-lg text-xs sm:text-[11px] font-medium cursor-pointer disabled:opacity-50 shrink-0"
         >
           {running ? (
             <>

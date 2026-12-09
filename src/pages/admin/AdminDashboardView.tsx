@@ -79,9 +79,9 @@ export function AdminDashboardView({
 
   if (loading && !data) {
     return (
-      <div className="space-y-6">
+      <div className="space-y-4 sm:space-y-6">
         <div className="h-20 rounded-2xl tl-card animate-pulse" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="h-28 rounded-xl tl-card animate-pulse" />
           ))}
@@ -96,11 +96,11 @@ export function AdminDashboardView({
   const { stats, charts, recentSubmissions } = data;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       <AIModelStatusBanner health={aiHealth} />
 
       {/* 6 KPI Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         <MetricCard
           label="Total Members"
           value={stats.totalMembers}
@@ -146,8 +146,8 @@ export function AdminDashboardView({
       </div>
 
       {/* 4 Chart.js Visualizations */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        <div className="tl-card rounded-2xl p-5">
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6">
+        <div className="tl-card rounded-2xl p-4 sm:p-5 min-w-0">
           <h2 className="font-display font-semibold text-sm text-slate-900">
             Monthly Image Upload Trends
           </h2>
@@ -157,7 +157,7 @@ export function AdminDashboardView({
           <MonthlyUploadChart data={charts.monthlyUploadTrends} />
         </div>
 
-        <div className="tl-card rounded-2xl p-5">
+        <div className="tl-card rounded-2xl p-4 sm:p-5 min-w-0">
           <h2 className="font-display font-semibold text-sm text-slate-900">
             Claim Decisions Breakdown
           </h2>
@@ -171,7 +171,7 @@ export function AdminDashboardView({
           />
         </div>
 
-        <div className="tl-card rounded-2xl p-5">
+        <div className="tl-card rounded-2xl p-4 sm:p-5 min-w-0">
           <h2 className="font-display font-semibold text-sm text-slate-900">
             Image Detection Outcomes (Detectra v3 & Vision)
           </h2>
@@ -183,7 +183,7 @@ export function AdminDashboardView({
           <AIPredictionBarChart data={charts.aiPredictionBreakdown} />
         </div>
 
-        <div className="tl-card rounded-2xl p-5">
+        <div className="tl-card rounded-2xl p-4 sm:p-5 min-w-0">
           <h2 className="font-display font-semibold text-sm text-slate-900">
             Refund Amount Analytics
           </h2>
@@ -214,14 +214,14 @@ export function AdminDashboardView({
                 value={search}
                 onChange={(e) => setSearch(e.target.value)}
                 placeholder="Search ID, customer, product..."
-                className="tl-input w-full min-h-[42px] pl-8 pr-3 py-2 rounded-xl text-xs"
+                className="tl-input w-full min-h-[44px] sm:min-h-[42px] pl-8 pr-3 py-2 rounded-xl text-base sm:text-xs"
               />
             </div>
 
             <select
               value={aiFilter}
               onChange={(e) => setAiFilter(e.target.value)}
-              className="tl-input w-full min-h-[42px] px-3 py-2 rounded-xl text-xs"
+              className="tl-input w-full min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl text-base sm:text-xs"
             >
               <option value="all">All Detection Results</option>
               <option value="Likely AI-Generated">Likely AI-Generated</option>
@@ -233,7 +233,7 @@ export function AdminDashboardView({
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="tl-input w-full min-h-[42px] px-3 py-2 rounded-xl text-xs"
+              className="tl-input w-full min-h-[44px] sm:min-h-[42px] px-3 py-2 rounded-xl text-base sm:text-xs"
             >
               <option value="all">All Statuses</option>
               <option value="Manual Review Required">Manual Review Required</option>
@@ -260,10 +260,10 @@ export function AdminDashboardView({
             {/* Mobile card list */}
             <div className="divide-y divide-slate-200 md:hidden">
               {recentSubmissions.map((row) => (
-                <div key={row.id} className="p-4 space-y-2.5 text-xs">
+                <div key={row.id} className="p-3.5 sm:p-4 space-y-2.5 text-xs">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 font-mono-tabular font-semibold text-slate-900">
+                      <div className="flex items-center gap-1.5 flex-wrap font-mono-tabular font-semibold text-slate-900">
                         <span>{row.claim_code}</span>
                         {row.is_demo === 1 && <DemoDataTag />}
                       </div>
@@ -279,7 +279,7 @@ export function AdminDashboardView({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <ClaimStatusLabel status={row.status} />
                     <AIAssessmentLabel
                       assessment={row.overall_ai_assessment}
@@ -289,7 +289,7 @@ export function AdminDashboardView({
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
-                    <div>
+                    <div className="min-w-0">
                       Confidence:{' '}
                       <ConfidenceLabel
                         score={row.overall_confidence_score}
@@ -301,7 +301,7 @@ export function AdminDashboardView({
                     <button
                       type="button"
                       onClick={() => onInspectClaim(row.id)}
-                      className="tl-btn-primary inline-flex items-center gap-1.5 min-h-[40px] px-3.5 py-2 rounded-lg text-xs font-medium cursor-pointer"
+                      className="tl-btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium cursor-pointer shrink-0"
                     >
                       <Eye className="w-3.5 h-3.5" />
                       <span>Inspect</span>

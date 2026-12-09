@@ -102,10 +102,10 @@ export function ClaimStatusLabel({ status }: { status: ClaimStatus }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-medium whitespace-nowrap ${color}`}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] sm:text-xs font-medium max-w-full ${color}`}
     >
       <Icon className={`w-3.5 h-3.5 shrink-0 ${spin ? 'animate-spin' : ''}`} />
-      <span>{status}</span>
+      <span className="truncate">{status}</span>
     </span>
   );
 }
@@ -137,44 +137,44 @@ export function AIAssessmentLabel({
 }) {
   if (pending && (!assessment || assessment === 'Detection Unavailable')) {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-[11px] sm:text-xs font-medium text-blue-700 max-w-full">
         <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
-        <span>AI Verification Pending</span>
+        <span className="truncate">AI Verification Pending</span>
       </span>
     );
   }
   const val = assessment || 'Detection Unavailable';
   if (val === 'Likely Genuine') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 text-[11px] sm:text-xs font-medium text-emerald-700 max-w-full">
         <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
-        <span>Likely Genuine</span>
+        <span className="truncate">Likely Genuine</span>
         {isSimulated && <SimulatedTag />}
       </span>
     );
   }
   if (val === 'Likely AI-Generated') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-[11px] sm:text-xs font-medium text-rose-700 max-w-full">
         <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" />
-        <span>Likely AI-Generated</span>
+        <span className="truncate">Likely AI-Generated</span>
         {isSimulated && <SimulatedTag />}
       </span>
     );
   }
   if (val === 'Uncertain – Manual Review Required') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-medium text-amber-800 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-[11px] sm:text-xs font-medium text-amber-800 max-w-full">
         <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-        <span>Uncertain – Review Required</span>
+        <span className="truncate">Uncertain – Review Required</span>
         {isSimulated && <SimulatedTag />}
       </span>
     );
   }
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-xs font-medium text-slate-700 whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-[11px] sm:text-xs font-medium text-slate-700 max-w-full">
       <Cpu className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-      <span>Detection Unavailable</span>
+      <span className="truncate">Detection Unavailable</span>
     </span>
   );
 }
@@ -442,22 +442,22 @@ export function MetricCard({
   };
 
   return (
-    <div className="tl-card tl-card-interactive rounded-2xl p-5 flex flex-col justify-between gap-4">
-      <div className="flex items-center justify-between gap-3">
-        <span className="text-xs font-medium text-slate-500 truncate">{label}</span>
+    <div className="tl-card tl-card-interactive rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-4 min-w-0">
+      <div className="flex items-center justify-between gap-2 sm:gap-3">
+        <span className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">{label}</span>
         <div
-          className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${iconColors[accent]}`}
+          className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 ${iconColors[accent]}`}
         >
-          <Icon className="w-4 h-4" />
+          <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
         </div>
       </div>
-      <div>
-        <div className="text-2xl font-bold text-slate-900 font-mono-tabular tracking-tight truncate">
+      <div className="min-w-0">
+        <div className="text-xl sm:text-2xl font-bold text-slate-900 font-mono-tabular tracking-tight truncate">
           {value}
         </div>
-        <div className="mt-1.5 flex items-center gap-2 text-xs text-slate-500">
+        <div className="mt-1 sm:mt-1.5 flex items-center gap-2 text-[11px] sm:text-xs text-slate-500">
           {delta !== undefined && delta !== null ? (
-            <span className={delta >= 0 ? 'text-emerald-600 font-medium' : 'text-rose-600 font-medium'}>
+            <span className={`truncate ${delta >= 0 ? 'text-emerald-600 font-medium' : 'text-rose-600 font-medium'}`}>
               {delta >= 0 ? `+${delta}%` : `${delta}%`} vs last month
             </span>
           ) : (
@@ -609,7 +609,7 @@ export function AdminTruthScanCard({
   };
 
   return (
-    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+    <div className="bg-white border border-slate-200 rounded-xl p-3.5 sm:p-4 space-y-3 text-xs min-w-0">
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <ScanSearch className="w-4 h-4 text-blue-600 shrink-0" />
@@ -919,11 +919,11 @@ export function OpenAIAnalysisPanel({
     : 'OpenAI Vision — Fallback';
 
   return (
-    <div className={`${containerClass} rounded-xl p-4 space-y-3.5 text-xs`}>
+    <div className={`${containerClass} rounded-xl p-3.5 sm:p-4 space-y-3.5 text-xs min-w-0`}>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
           <Cpu className="w-4 h-4 text-blue-600 shrink-0" />
-          <span className="font-display font-semibold text-slate-900">{providerHeading}</span>
+          <span className="font-display font-semibold text-slate-900 break-words">{providerHeading}</span>
           {analysis.model && (
             <>
               <span aria-hidden="true" className="text-slate-300">·</span>

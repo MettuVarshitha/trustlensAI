@@ -124,14 +124,14 @@ export function CustomerNotificationsView({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
                 {n.claim_id && (
                   <button
                     type="button"
                     onClick={() => onInspectClaim(n.claim_id!)}
-                    className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
+                    className="tl-btn-secondary flex-1 sm:flex-initial inline-flex items-center justify-center gap-1.5 min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-xl text-xs font-medium cursor-pointer"
                   >
-                    <ExternalLink className="w-3.5 h-3.5 text-blue-600" />
+                    <ExternalLink className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                     <span>Open Claim</span>
                   </button>
                 )}
@@ -139,7 +139,7 @@ export function CustomerNotificationsView({
                   <button
                     type="button"
                     onClick={() => markRead(n.id)}
-                    className="min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
+                    className="flex-1 sm:flex-initial min-h-[44px] sm:min-h-[40px] px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-200 text-xs font-medium text-slate-700 transition-colors cursor-pointer"
                   >
                     Mark read
                   </button>

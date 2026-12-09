@@ -72,48 +72,48 @@ export function CustomerRefundsView() {
   return (
     <div className="space-y-5">
       {/* Real data summary strip */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        <div className="tl-card rounded-xl p-4 sm:p-5 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs text-slate-500">Active Refund Value</div>
-            <div className="font-mono-tabular text-xl font-bold text-slate-900 mt-1">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
+        <div className="col-span-2 sm:col-span-1 tl-card rounded-xl p-3.5 sm:p-5 flex items-center justify-between gap-3 min-w-0">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs text-slate-500">Active Refund Value</div>
+            <div className="font-mono-tabular text-xl font-bold text-slate-900 mt-1 truncate">
               {formatCurrency(totals.totalAmount)}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
               {refunds.length} {refunds.length === 1 ? 'record' : 'records'}
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
+          <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-xl bg-blue-50 border border-blue-200 text-blue-600 flex items-center justify-center shrink-0">
             <Wallet className="w-4 h-4" />
           </div>
         </div>
 
-        <div className="tl-card rounded-xl p-4 sm:p-5 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs text-slate-500">Completed Refunds</div>
-            <div className="font-mono-tabular text-xl font-bold text-emerald-700 mt-1">
+        <div className="tl-card rounded-xl p-3.5 sm:p-5 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs text-slate-500 truncate">Completed</div>
+            <div className="font-mono-tabular text-lg sm:text-xl font-bold text-emerald-700 mt-1 truncate">
               {formatCurrency(totals.completedAmount)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular truncate">
               {totals.completedCount} completed
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-600 flex items-center justify-center shrink-0">
             <CheckCircle2 className="w-4 h-4" />
           </div>
         </div>
 
-        <div className="tl-card rounded-xl p-4 sm:p-5 flex items-center justify-between gap-3">
-          <div>
-            <div className="text-xs text-slate-500">In Progress / Pending</div>
-            <div className="font-mono-tabular text-xl font-bold text-amber-700 mt-1">
+        <div className="tl-card rounded-xl p-3.5 sm:p-5 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
+          <div className="min-w-0">
+            <div className="text-[11px] sm:text-xs text-slate-500 truncate">In Progress</div>
+            <div className="font-mono-tabular text-lg sm:text-xl font-bold text-amber-700 mt-1 truncate">
               {formatCurrency(totals.pendingAmount)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
-              {totals.pendingCount} awaiting completion
+            <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular truncate">
+              {totals.pendingCount} pending
             </div>
           </div>
-          <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
+          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center shrink-0">
             <Clock className="w-4 h-4" />
           </div>
         </div>
@@ -122,29 +122,32 @@ export function CustomerRefundsView() {
       {/* Mobile card list */}
       <div className="grid grid-cols-1 gap-3 md:hidden">
         {refunds.map((ref) => (
-          <div key={ref.id} className="tl-card rounded-2xl p-4 space-y-2.5 text-xs">
+          <div key={ref.id} className="tl-card rounded-2xl p-3.5 space-y-2.5 text-xs min-w-0">
             <div className="flex items-start justify-between gap-2">
               <div className="min-w-0">
                 <div className="flex items-center gap-1.5 font-mono-tabular font-semibold text-slate-900">
-                  <span>{ref.claim_code}</span>
+                  <span className="truncate">{ref.claim_code}</span>
                   {ref.is_demo === 1 && <DemoDataTag />}
                 </div>
                 <div className="font-semibold text-sm text-slate-900 mt-0.5 truncate">
                   {ref.product_name}
+                </div>
+                <div className="font-mono-tabular text-[11px] text-slate-500 truncate mt-0.5">
+                  Ref {ref.transaction_ref}
                 </div>
               </div>
               <div className="font-mono-tabular text-sm font-bold text-slate-900 shrink-0">
                 {formatCurrency(ref.refund_amount)}
               </div>
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
               <RefundStatusLabel status={ref.refund_status} claimStatus={ref.claim_status} />
-              <span className="font-mono-tabular text-slate-500">
+              <span className="font-mono-tabular text-[11px] text-slate-500">
                 {formatDateTime(ref.updated_at)}
               </span>
             </div>
             {ref.notes && (
-              <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2 leading-relaxed">
+              <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5 leading-relaxed">
                 {ref.notes}
               </p>
             )}

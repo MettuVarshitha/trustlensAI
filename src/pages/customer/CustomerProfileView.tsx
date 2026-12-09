@@ -77,8 +77,8 @@ export function CustomerProfileView({
   };
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 max-w-5xl">
-      <form onSubmit={saveProfile} className="tl-card rounded-2xl p-5 sm:p-6 space-y-4">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 max-w-5xl">
+      <form onSubmit={saveProfile} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
         <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
           <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
             <UserIcon className="w-4 h-4" />
@@ -114,7 +114,7 @@ export function CustomerProfileView({
               type="email"
               disabled
               value={user.email}
-              className="w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-sm text-slate-500 cursor-not-allowed"
+              className="w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl bg-slate-100 border border-slate-200 text-base sm:text-sm text-slate-500 cursor-not-allowed"
             />
           </div>
         </div>
@@ -128,7 +128,7 @@ export function CustomerProfileView({
               required
               value={fullName}
               onChange={(e) => setFullName(e.target.value)}
-              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
         </div>
@@ -142,7 +142,7 @@ export function CustomerProfileView({
               value={phone}
               onChange={(e) => setPhone(e.target.value)}
               placeholder="+1 (555) 000-0000"
-              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
         </div>
@@ -156,7 +156,7 @@ export function CustomerProfileView({
               value={address}
               onChange={(e) => setAddress(e.target.value)}
               placeholder="Street, city, postal code"
-              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
         </div>
@@ -164,13 +164,13 @@ export function CustomerProfileView({
         <button
           type="submit"
           disabled={savingProfile}
-          className="tl-btn-primary min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60 w-full sm:w-auto"
+          className="tl-btn-primary min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60 w-full sm:w-auto"
         >
           {savingProfile ? 'Saving...' : 'Save Profile'}
         </button>
       </form>
 
-      <form onSubmit={changePassword} className="tl-card rounded-2xl p-5 sm:p-6 space-y-4 h-fit">
+      <form onSubmit={changePassword} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4 h-fit">
         <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
           <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600 shrink-0">
             <Shield className="w-4 h-4" />
@@ -205,13 +205,13 @@ export function CustomerProfileView({
               required
               value={currentPassword}
               onChange={(e) => setCurrentPassword(e.target.value)}
-              className="tl-input w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl text-base sm:text-sm"
             />
             <button
               type="button"
               onClick={() => setShowCurrentPw((v) => !v)}
               aria-label={showCurrentPw ? 'Hide current password' : 'Show current password'}
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               {showCurrentPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -228,13 +228,13 @@ export function CustomerProfileView({
               minLength={8}
               value={newPassword}
               onChange={(e) => setNewPassword(e.target.value)}
-              className="tl-input w-full min-h-[44px] pl-10 pr-11 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] pl-10 pr-12 py-2.5 rounded-xl text-base sm:text-sm"
             />
             <button
               type="button"
               onClick={() => setShowNewPw((v) => !v)}
               aria-label={showNewPw ? 'Hide new password' : 'Show new password'}
-              className="absolute right-2 top-1/2 -translate-y-1/2 min-w-[36px] min-h-[36px] flex items-center justify-center rounded-md text-slate-400 hover:text-slate-700 cursor-pointer"
+              className="absolute right-1 top-1/2 -translate-y-1/2 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 cursor-pointer"
             >
               {showNewPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
             </button>
@@ -244,7 +244,7 @@ export function CustomerProfileView({
         <button
           type="submit"
           disabled={savingPw}
-          className="tl-btn-secondary min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60 w-full sm:w-auto"
+          className="tl-btn-secondary min-h-[46px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60 w-full sm:w-auto"
         >
           {savingPw ? 'Updating...' : 'Update Password'}
         </button>

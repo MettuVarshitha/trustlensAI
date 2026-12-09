@@ -90,6 +90,19 @@ export function CustomerClaimDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claimId]);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [onClose]);
+
   const hasPendingImageAnalysis = Boolean(
     data?.images?.some(
       (img) =>
@@ -184,24 +197,32 @@ export function CustomerClaimDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-4xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-stretch sm:items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        role="dialog"
+        aria-modal="true"
+        className="bg-white sm:border sm:border-slate-200 rounded-none sm:rounded-2xl w-full sm:max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Modal Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-4 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+        <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
               <ScanSearch className="w-4 h-4" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display font-semibold text-base text-slate-900 truncate">
-                  {data ? `Claim ${data.claim.claim_code} — Verification Report` : 'Claim Details'}
+                <h2 className="font-display font-semibold text-sm sm:text-base text-slate-900 truncate">
+                  {data ? `Claim ${data.claim.claim_code}` : 'Claim Details'}
                 </h2>
                 {data?.claim.is_demo === 1 && <DemoDataTag />}
               </div>
               {data && (
-                <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {data.claim.product_name} · Submitted {formatDateTime(data.claim.created_at)}
+                <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+                  {data.claim.product_name} · {formatDateTime(data.claim.created_at)}
                 </p>
               )}
             </div>
@@ -217,7 +238,7 @@ export function CustomerClaimDetailModal({
         </div>
 
         {/* Modal Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-6">
+        <div className="p-3.5 sm:p-6 tl-pb-safe overflow-y-auto overscroll-contain space-y-5 sm:space-y-6 flex-1 min-h-0">
           {loading ? (
             <div className="h-52 flex flex-col items-center justify-center gap-3 text-sm text-slate-500">
               <RefreshCw className="w-5 h-5 text-blue-600 animate-spin" />
@@ -237,7 +258,7 @@ export function CustomerClaimDetailModal({
               )}
 
               {/* Summary strip */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tl-surface-inset rounded-2xl p-4 text-xs">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tl-surface-inset rounded-2xl p-3.5 sm:p-4 text-xs">
                 <div>
                   <span className="text-slate-500 block mb-1.5">Claim Status</span>
                   <ClaimStatusLabel status={data.claim.status} />
@@ -306,13 +327,13 @@ export function CustomerClaimDetailModal({
                     {data.reviews[0]?.remarks ||
                       'Please upload clearer original photographs of the product damage.'}
                   </p>
-                  <div className="flex flex-wrap items-center gap-3">
-                    <label className="tl-btn-secondary inline-flex items-center gap-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer">
-                      <ImagePlus className="w-4 h-4 text-blue-600" />
+                  <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center gap-2.5 sm:gap-3">
+                    <label className="tl-btn-secondary inline-flex items-center justify-center gap-2 min-h-[44px] px-3.5 py-2 rounded-xl text-xs font-medium cursor-pointer">
+                      <ImagePlus className="w-4 h-4 text-blue-600 shrink-0" />
                       <span>
                         {extraFiles.length > 0
                           ? `${extraFiles.length} file(s) selected`
-                          : 'Choose or Drop Additional Photos'}
+                          : 'Choose Additional Photos'}
                       </span>
                       <input
                         type="file"
@@ -325,7 +346,7 @@ export function CustomerClaimDetailModal({
                     <button
                       type="submit"
                       disabled={extraFiles.length === 0 || uploading}
-                      className="tl-btn-primary inline-flex items-center gap-2 min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50 cursor-pointer"
+                      className="tl-btn-primary inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2 rounded-xl text-xs font-medium disabled:opacity-50 cursor-pointer"
                     >
                       {uploading ? (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin" />

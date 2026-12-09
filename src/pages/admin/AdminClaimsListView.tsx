@@ -57,9 +57,9 @@ export function AdminClaimsListView({
   }[bucket];
 
   return (
-    <div className="space-y-5">
-      <div className="tl-card rounded-2xl p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 flex-1 min-w-0">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="tl-card rounded-2xl p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2.5 sm:gap-3 flex-1 min-w-0">
           <div className="relative flex-1 sm:max-w-sm">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -67,7 +67,7 @@ export function AdminClaimsListView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search claim ID, customer, product..."
-              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
           <div className="relative sm:w-64">
@@ -75,7 +75,7 @@ export function AdminClaimsListView({
             <select
               value={aiFilter}
               onChange={(e) => setAiFilter(e.target.value)}
-              className="tl-input w-full min-h-[44px] pl-8 pr-4 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[44px] pl-8 pr-4 py-2.5 rounded-xl text-base sm:text-sm"
             >
               <option value="all">All Detection Assessments</option>
               <option value="Likely AI-Generated">Likely AI-Generated</option>
@@ -106,13 +106,13 @@ export function AdminClaimsListView({
               return (
                 <div
                   key={c.id}
-                  className={`tl-card rounded-2xl p-4 space-y-2.5 text-xs ${
+                  className={`tl-card rounded-2xl p-3.5 space-y-2.5 text-xs min-w-0 ${
                     highlight ? 'border-amber-300 bg-amber-50/40' : ''
                   }`}
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 font-mono-tabular font-semibold text-slate-900">
+                      <div className="flex items-center gap-1.5 flex-wrap font-mono-tabular font-semibold text-slate-900">
                         <span>{c.claim_code}</span>
                         {c.is_demo === 1 && <DemoDataTag />}
                       </div>
@@ -128,7 +128,7 @@ export function AdminClaimsListView({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-2">
+                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                     <AIAssessmentLabel
                       assessment={c.overall_ai_assessment}
                       isSimulated={c.is_demo === 1}

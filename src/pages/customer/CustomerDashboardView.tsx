@@ -331,16 +331,21 @@ export function CustomerDashboardView({
 
   if (loading) {
     return (
-      <div className="space-y-6">
-        <div className="h-32 rounded-2xl tl-card animate-pulse" />
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+      <div className="space-y-4 sm:space-y-6">
+        <div className="h-28 sm:h-32 rounded-2xl tl-card animate-pulse" />
+        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4">
           {Array.from({ length: 5 }).map((_, i) => (
-            <div key={i} className="h-28 rounded-xl tl-card animate-pulse" />
+            <div
+              key={i}
+              className={`h-24 sm:h-28 rounded-xl tl-card animate-pulse ${
+                i === 4 ? 'col-span-2 sm:col-span-1' : ''
+              }`}
+            />
           ))}
         </div>
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-          <div className="lg:col-span-5 h-72 rounded-xl tl-card animate-pulse" />
-          <div className="lg:col-span-7 h-72 rounded-xl tl-card animate-pulse" />
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+          <div className="lg:col-span-5 h-64 sm:h-72 rounded-xl tl-card animate-pulse" />
+          <div className="lg:col-span-7 h-64 sm:h-72 rounded-xl tl-card animate-pulse" />
         </div>
         <div className="h-64 rounded-xl tl-card animate-pulse" />
       </div>
@@ -444,12 +449,12 @@ export function CustomerDashboardView({
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-4 sm:space-y-6">
       {/* 1. Welcome Banner */}
-      <section className="tl-card tl-forensic-grid rounded-2xl p-5 sm:p-7">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-5">
-          <div className="space-y-2 min-w-0">
-            <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-500">
+      <section className="tl-card tl-forensic-grid rounded-2xl p-4 sm:p-7">
+        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 sm:gap-5">
+          <div className="space-y-1.5 sm:space-y-2 min-w-0">
+            <div className="flex flex-wrap items-center gap-2 text-[11px] sm:text-xs text-slate-500">
               <span className="inline-flex items-center gap-1.5 font-mono-tabular text-slate-600">
                 <Calendar className="w-3.5 h-3.5 text-blue-600 shrink-0" />
                 <span>{todayFormatted}</span>
@@ -464,21 +469,21 @@ export function CustomerDashboardView({
               )}
             </div>
             <h2
-              className="font-display text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight"
+              className="font-display text-xl sm:text-3xl font-bold text-slate-900 tracking-tight"
               style={{ textWrap: 'balance' }}
             >
               Welcome back, {firstName}
             </h2>
-            <p className="text-sm text-slate-600 max-w-2xl leading-relaxed">
+            <p className="text-xs sm:text-sm text-slate-600 max-w-2xl leading-relaxed">
               Submit return evidence, monitor image authenticity assessments, and track your refund status from one workspace.
             </p>
           </div>
 
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-2.5 sm:gap-3 shrink-0">
             <button
               type="button"
               onClick={() => onNavigate('submit')}
-              className="tl-btn-primary inline-flex items-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
+              className="tl-btn-primary w-full sm:w-auto inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 rounded-xl text-sm font-medium whitespace-nowrap shrink-0 cursor-pointer"
             >
               <FilePlus2 className="w-4 h-4 shrink-0" />
               <span>Submit New Claim</span>
@@ -488,7 +493,7 @@ export function CustomerDashboardView({
               type="button"
               onClick={() => onNavigate('notifications')}
               aria-label="Open customer notifications"
-              className="tl-btn-secondary relative min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl cursor-pointer"
+              className="hidden sm:flex tl-btn-secondary relative min-w-[44px] min-h-[44px] items-center justify-center rounded-xl cursor-pointer"
             >
               <Bell className="w-4 h-4" />
               {liveUnreadCount > 0 && (
@@ -501,13 +506,13 @@ export function CustomerDashboardView({
             <button
               type="button"
               onClick={() => onNavigate('profile')}
-              className="tl-btn-secondary inline-flex items-center gap-2.5 min-h-[44px] pl-1.5 pr-3.5 py-1.5 rounded-xl cursor-pointer"
+              className="hidden sm:inline-flex tl-btn-secondary items-center gap-2.5 min-h-[44px] pl-1.5 pr-3.5 py-1.5 rounded-xl cursor-pointer"
               title="View customer profile"
             >
               <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-700 text-xs font-semibold shrink-0">
                 {initials}
               </div>
-              <div className="hidden sm:block text-left min-w-0">
+              <div className="text-left min-w-0">
                 <div className="text-xs font-semibold text-slate-900 truncate max-w-[130px]">
                   {user.full_name}
                 </div>
@@ -523,28 +528,34 @@ export function CustomerDashboardView({
       {/* 2. Summary Statistics Cards */}
       <section
         aria-label="Claim Statistics"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4"
+        className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-3 sm:gap-4"
       >
-        {statCards.map((card) => {
+        {statCards.map((card, idx) => {
           const Icon = card.Icon;
           return (
             <div
               key={card.label}
-              className="tl-card rounded-xl p-4 sm:p-5 flex flex-col justify-between gap-3"
+              className={`tl-card rounded-xl p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0 ${
+                idx === statCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+              }`}
             >
               <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-500 truncate">{card.label}</span>
+                <span className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">
+                  {card.label}
+                </span>
                 <div
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${card.iconStyle}`}
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 ${card.iconStyle}`}
                 >
-                  <Icon className="w-4 h-4" />
+                  <Icon className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                 </div>
               </div>
-              <div>
-                <div className="font-mono-tabular text-2xl font-bold text-slate-900 tracking-tight truncate">
+              <div className="min-w-0">
+                <div className="font-mono-tabular text-xl sm:text-2xl font-bold text-slate-900 tracking-tight truncate">
                   {card.value}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-1 truncate">{card.helper}</div>
+                <div className="text-[11px] text-slate-500 mt-0.5 sm:mt-1 truncate">
+                  {card.helper}
+                </div>
               </div>
             </div>
           );
@@ -552,7 +563,10 @@ export function CustomerDashboardView({
       </section>
 
       {/* 3. Quick Actions */}
-      <section aria-label="Quick Actions" className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3.5">
+      <section
+        aria-label="Quick Actions"
+        className="grid grid-cols-2 xl:grid-cols-4 gap-2.5 sm:gap-3.5"
+      >
         {quickActions.map((action) => {
           const Icon = action.Icon;
           return (
@@ -560,32 +574,32 @@ export function CustomerDashboardView({
               key={action.title}
               type="button"
               onClick={action.onClick}
-              className="group tl-card tl-card-interactive text-left rounded-xl p-4 min-h-[68px] flex items-center justify-between gap-3 cursor-pointer"
+              className="group tl-card tl-card-interactive text-left rounded-xl p-3 sm:p-4 min-h-[68px] flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 cursor-pointer min-w-0"
             >
-              <div className="flex items-center gap-3 min-w-0">
+              <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 min-w-0 w-full">
                 <div
-                  className={`w-9 h-9 rounded-xl border flex items-center justify-center shrink-0 ${action.accent}`}
+                  className={`w-8 h-8 sm:w-9 sm:h-9 rounded-xl border flex items-center justify-center shrink-0 ${action.accent}`}
                 >
                   <Icon className="w-4 h-4" />
                 </div>
                 <div className="min-w-0">
-                  <div className="text-xs font-semibold text-slate-900 truncate">
+                  <div className="text-xs font-semibold text-slate-900 leading-snug line-clamp-2 sm:truncate">
                     {action.title}
                   </div>
-                  <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                  <div className="hidden sm:block text-[11px] text-slate-500 truncate mt-0.5">
                     {action.description}
                   </div>
                 </div>
               </div>
-              <ArrowRight className="w-4 h-4 text-slate-400 group-hover:text-blue-600 shrink-0 transition-transform group-hover:translate-x-0.5" />
+              <ArrowRight className="hidden sm:block w-4 h-4 text-slate-400 group-hover:text-blue-600 shrink-0 transition-transform group-hover:translate-x-0.5" />
             </button>
           );
         })}
       </section>
 
       {/* 4. Claim Activity Charts */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
-        <div className="lg:col-span-5 tl-card rounded-2xl p-5 flex flex-col justify-between gap-4">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
+        <div className="lg:col-span-5 tl-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
           <div>
             <h3 className="font-display font-semibold text-sm text-slate-900">
               Claim Decision Distribution
@@ -602,36 +616,36 @@ export function CustomerDashboardView({
           />
 
           <div className="grid grid-cols-3 gap-2 pt-3 border-t border-slate-200 text-xs">
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-1.5 text-slate-600">
                 <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 shrink-0" />
                 <span className="truncate">Accepted</span>
               </div>
-              <div className="font-mono-tabular font-semibold text-slate-900 pl-4">
+              <div className="font-mono-tabular font-semibold text-slate-900 pl-4 truncate">
                 {stats.acceptedClaims}{' '}
                 <span className="text-[11px] font-normal text-slate-500">
                   ({pct(stats.acceptedClaims)}%)
                 </span>
               </div>
             </div>
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-1.5 text-slate-600">
                 <span className="w-2.5 h-2.5 rounded-xs bg-blue-600 shrink-0" />
                 <span className="truncate">Pending</span>
               </div>
-              <div className="font-mono-tabular font-semibold text-slate-900 pl-4">
+              <div className="font-mono-tabular font-semibold text-slate-900 pl-4 truncate">
                 {stats.pendingClaims}{' '}
                 <span className="text-[11px] font-normal text-slate-500">
                   ({pct(stats.pendingClaims)}%)
                 </span>
               </div>
             </div>
-            <div className="flex flex-col gap-0.5">
+            <div className="flex flex-col gap-0.5 min-w-0">
               <div className="flex items-center gap-1.5 text-slate-600">
                 <span className="w-2.5 h-2.5 rounded-xs bg-rose-500 shrink-0" />
                 <span className="truncate">Rejected</span>
               </div>
-              <div className="font-mono-tabular font-semibold text-slate-900 pl-4">
+              <div className="font-mono-tabular font-semibold text-slate-900 pl-4 truncate">
                 {stats.rejectedClaims}{' '}
                 <span className="text-[11px] font-normal text-slate-500">
                   ({pct(stats.rejectedClaims)}%)
@@ -641,8 +655,8 @@ export function CustomerDashboardView({
           </div>
         </div>
 
-        <div className="lg:col-span-7 tl-card rounded-2xl p-5 flex flex-col justify-between gap-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="lg:col-span-7 tl-card rounded-2xl p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0">
+          <div className="flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
             <div>
               <h3 className="font-display font-semibold text-sm text-slate-900">
                 Monthly Claim Activity
@@ -673,7 +687,7 @@ export function CustomerDashboardView({
 
       {/* 5. Recent Claims Table & Mobile Cards */}
       <section className="tl-card rounded-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2.5 sm:gap-3">
           <div>
             <h3 className="font-display font-semibold text-sm text-slate-900">Recent Claims</h3>
             <p className="text-xs text-slate-500 mt-0.5">
@@ -861,13 +875,13 @@ export function CustomerDashboardView({
             </button>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-4">
             {recentProducts.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => onInspectClaim(item.id)}
-                className="group tl-card tl-card-interactive text-left rounded-2xl overflow-hidden flex flex-col cursor-pointer"
+                className="group tl-card tl-card-interactive text-left rounded-2xl overflow-hidden flex flex-col cursor-pointer min-w-0"
               >
                 <div className="relative aspect-4/3 w-full bg-slate-100 overflow-hidden">
                   <ProductThumb
@@ -877,19 +891,19 @@ export function CustomerDashboardView({
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-slate-900/70 via-transparent to-transparent" />
                   <div className="absolute bottom-2.5 left-3 right-3 flex items-center justify-between gap-2 text-[11px]">
-                    <span className="font-mono-tabular font-semibold text-white bg-slate-900/75 px-2 py-0.5 rounded-md">
+                    <span className="font-mono-tabular font-semibold text-white bg-slate-900/75 px-2 py-0.5 rounded-md truncate">
                       {item.claim_code}
                     </span>
-                    <span className="font-mono-tabular text-white bg-slate-900/75 px-2 py-0.5 rounded-md">
+                    <span className="font-mono-tabular text-white bg-slate-900/75 px-2 py-0.5 rounded-md shrink-0">
                       {item.image_count ?? 0} {(item.image_count ?? 0) === 1 ? 'photo' : 'photos'}
                     </span>
                   </div>
                 </div>
 
-                <div className="p-4 flex-1 flex flex-col justify-between gap-3 w-full">
-                  <div>
+                <div className="p-3.5 sm:p-4 flex-1 flex flex-col justify-between gap-3 w-full min-w-0">
+                  <div className="min-w-0">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] text-slate-500">{item.product_category}</span>
+                      <span className="text-[11px] text-slate-500 truncate">{item.product_category}</span>
                       {item.is_demo === 1 && <DemoDataTag />}
                     </div>
                     <h4 className="font-medium text-sm text-slate-900 mt-1 line-clamp-1">
@@ -900,7 +914,7 @@ export function CustomerDashboardView({
                     </div>
                   </div>
 
-                  <div className="pt-2.5 border-t border-slate-200 flex flex-col gap-2">
+                  <div className="pt-2.5 border-t border-slate-200 flex flex-wrap gap-1.5">
                     <CustomerClaimStatusBadge status={item.status} />
                     <CustomerTruthScanLabel
                       truthscan={item.truthscan_summary}
@@ -916,11 +930,11 @@ export function CustomerDashboardView({
       </section>
 
       {/* 7. Refund Summary + Notifications Preview */}
-      <section className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+      <section className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5">
         {/* Refund Summary */}
-        <div className="lg:col-span-7 tl-card rounded-2xl overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
-            <div>
+        <div className="lg:col-span-7 tl-card rounded-2xl overflow-hidden flex flex-col min-w-0">
+          <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+            <div className="min-w-0">
               <h3 className="font-display font-semibold text-sm text-slate-900">
                 Refund Summary (Simulated)
               </h3>
@@ -931,45 +945,45 @@ export function CustomerDashboardView({
             <button
               type="button"
               onClick={() => onNavigate('refunds')}
-              className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 whitespace-nowrap cursor-pointer transition-colors"
+              className="inline-flex items-center gap-1.5 min-h-[36px] text-xs font-medium text-blue-600 hover:text-blue-700 whitespace-nowrap cursor-pointer transition-colors shrink-0"
             >
               <span>All Refunds</span>
               <ArrowRight className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-slate-200 border-b border-slate-200 bg-slate-50">
-            <div className="p-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 border-b border-slate-200 bg-slate-50">
+            <div className="col-span-2 sm:col-span-1 p-3.5 sm:p-4 border-b sm:border-b-0 sm:border-r border-slate-200 min-w-0">
               <div className="text-[11px] text-slate-500">Total Refund Amount</div>
-              <div className="font-mono-tabular text-lg font-bold text-blue-700 mt-1">
+              <div className="font-mono-tabular text-base sm:text-lg font-bold text-blue-700 mt-1 truncate">
                 {formatINR(stats.totalRefundAmount)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5">
                 Across {refunds.length} refund {refunds.length === 1 ? 'record' : 'records'}
               </div>
             </div>
-            <div className="p-4">
+            <div className="p-3.5 sm:p-4 border-r border-slate-200 min-w-0">
               <div className="text-[11px] text-slate-500">Completed Refunds</div>
-              <div className="font-mono-tabular text-lg font-bold text-emerald-700 mt-1">
+              <div className="font-mono-tabular text-base sm:text-lg font-bold text-emerald-700 mt-1 truncate">
                 {formatINR(refundStats.completedAmount)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
                 {refundStats.completedCount} completed
               </div>
             </div>
-            <div className="p-4">
+            <div className="p-3.5 sm:p-4 min-w-0">
               <div className="text-[11px] text-slate-500">Pending Refunds</div>
-              <div className="font-mono-tabular text-lg font-bold text-amber-700 mt-1">
+              <div className="font-mono-tabular text-base sm:text-lg font-bold text-amber-700 mt-1 truncate">
                 {formatINR(refundStats.pendingAmount)}
               </div>
               <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular">
-                {refundStats.pendingCount} pending / processing
+                {refundStats.pendingCount} pending
               </div>
             </div>
           </div>
 
           {recentRefunds.length === 0 ? (
-            <div className="p-6 text-xs text-slate-500 flex items-center gap-2.5">
+            <div className="p-5 sm:p-6 text-xs text-slate-500 flex items-center gap-2.5">
               <PackageCheck className="w-4 h-4 text-slate-400 shrink-0" />
               <span>
                 No refund transactions yet. Refunds appear once an administrator accepts a return claim.
@@ -981,20 +995,20 @@ export function CustomerDashboardView({
                 <div
                   key={ref.id}
                   onClick={() => onInspectClaim(ref.claim_id)}
-                  className="px-5 py-3.5 hover:bg-slate-50 transition-colors flex flex-wrap items-center justify-between gap-3 cursor-pointer"
+                  className="px-4 sm:px-5 py-3.5 hover:bg-slate-50 transition-colors flex flex-wrap items-center justify-between gap-2.5 sm:gap-3 cursor-pointer"
                 >
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="text-xs font-medium text-slate-900 truncate max-w-[220px]">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="text-xs font-medium text-slate-900 truncate">
                         {ref.product_name}
                       </span>
                       {ref.is_demo === 1 && <DemoDataTag />}
                     </div>
-                    <div className="text-[11px] text-slate-500 font-mono-tabular mt-0.5">
+                    <div className="text-[11px] text-slate-500 font-mono-tabular mt-0.5 truncate">
                       {ref.claim_code} · Ref {ref.transaction_ref} · {formatShortDate(ref.updated_at)}
                     </div>
                   </div>
-                  <div className="flex items-center gap-4 shrink-0">
+                  <div className="flex items-center gap-2.5 sm:gap-4 shrink-0">
                     <RefundStatusLabel status={ref.refund_status} claimStatus={ref.claim_status} />
                     <span className="font-mono-tabular text-xs font-semibold text-slate-900">
                       {formatINR(ref.refund_amount)}
@@ -1007,8 +1021,8 @@ export function CustomerDashboardView({
         </div>
 
         {/* Notifications Preview */}
-        <div className="lg:col-span-5 tl-card rounded-2xl overflow-hidden flex flex-col">
-          <div className="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3">
+        <div className="lg:col-span-5 tl-card rounded-2xl overflow-hidden flex flex-col min-w-0">
+          <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-slate-200 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <h3 className="font-display font-semibold text-sm text-slate-900">
                 Latest Notifications

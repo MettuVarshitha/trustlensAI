@@ -32,7 +32,9 @@ const commonGrid = {
 
 const commonTicks = {
   color: '#64748B',
-  font: { family: "'JetBrains Mono', monospace", size: 11 },
+  font: { family: "'JetBrains Mono', monospace", size: 10 },
+  autoSkip: true,
+  maxRotation: 0,
 };
 
 const commonTooltip = {
@@ -41,7 +43,7 @@ const commonTooltip = {
   bodyColor: '#334155',
   borderColor: '#CBD5E1',
   borderWidth: 1,
-  padding: 12,
+  padding: 10,
   cornerRadius: 10,
 };
 
@@ -52,14 +54,14 @@ export function MonthlyUploadChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-48 sm:h-56 flex items-center justify-center text-center px-3 text-xs text-slate-500">
         No image upload records yet. Trends populate automatically from live submissions.
       </div>
     );
   }
 
   return (
-    <div className="h-56">
+    <div className="h-48 sm:h-56 w-full min-w-0 relative">
       <Line
         data={{
           labels: data.map((d) => d.month),
@@ -73,8 +75,8 @@ export function MonthlyUploadChart({
               pointBackgroundColor: '#2563EB',
               pointBorderColor: '#FFFFFF',
               pointBorderWidth: 2,
-              pointRadius: 4.5,
-              pointHoverRadius: 6.5,
+              pointRadius: 4,
+              pointHoverRadius: 6,
               tension: 0.36,
               fill: true,
             },
@@ -88,8 +90,8 @@ export function MonthlyUploadChart({
             tooltip: commonTooltip,
           },
           scales: {
-            x: { grid: { display: false }, ticks: commonTicks },
-            y: { beginAtZero: true, grid: commonGrid, ticks: { ...commonTicks, precision: 0 } },
+            x: { grid: { display: false }, ticks: { ...commonTicks, maxTicksLimit: 6 } },
+            y: { beginAtZero: true, grid: commonGrid, ticks: { ...commonTicks, precision: 0, maxTicksLimit: 5 } },
           },
         }}
       />
@@ -109,14 +111,14 @@ export function ClaimStatusDoughnut({
   const total = accepted + rejected + pending;
   if (total === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-48 sm:h-56 flex items-center justify-center text-center px-3 text-xs text-slate-500">
         No claims submitted yet.
       </div>
     );
   }
 
   return (
-    <div className="relative h-56 flex items-center justify-center">
+    <div className="relative h-48 sm:h-56 w-full min-w-0 flex items-center justify-center">
       <Doughnut
         data={{
           labels: ['Accepted', 'Rejected', 'Pending Review'],
@@ -137,7 +139,7 @@ export function ClaimStatusDoughnut({
           plugins: {
             legend: {
               position: 'bottom',
-              labels: { color: '#334155', boxWidth: 10, padding: 16, font: { size: 12 } },
+              labels: { color: '#334155', boxWidth: 10, padding: 12, font: { size: 11 } },
             },
             tooltip: commonTooltip,
           },
@@ -154,7 +156,7 @@ export function AIPredictionBarChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-48 sm:h-56 flex items-center justify-center text-center px-3 text-xs text-slate-500">
         No image detection records yet.
       </div>
     );
@@ -167,13 +169,19 @@ export function AIPredictionBarChart({
     return '#64748B';
   };
 
+  const shortLabel = (label: string) => {
+    if (label === 'Uncertain – Manual Review Required') return 'Uncertain';
+    if (label === 'Likely AI-Generated') return 'AI-Gen';
+    if (label === 'Likely Genuine') return 'Genuine';
+    if (label === 'Detection Unavailable') return 'N/A';
+    return label;
+  };
+
   return (
-    <div className="h-56">
+    <div className="h-48 sm:h-56 w-full min-w-0 relative">
       <Bar
         data={{
-          labels: data.map((d) =>
-            d.label === 'Uncertain – Manual Review Required' ? 'Uncertain' : d.label
-          ),
+          labels: data.map((d) => shortLabel(d.label)),
           datasets: [
             {
               label: 'Images',
@@ -189,11 +197,19 @@ export function AIPredictionBarChart({
           maintainAspectRatio: false,
           plugins: {
             legend: { display: false },
-            tooltip: commonTooltip,
+            tooltip: {
+              ...commonTooltip,
+              callbacks: {
+                title: (items) => {
+                  const idx = items[0]?.dataIndex ?? 0;
+                  return data[idx]?.label || '';
+                },
+              },
+            },
           },
           scales: {
             x: { grid: { display: false }, ticks: commonTicks },
-            y: { beginAtZero: true, grid: commonGrid, ticks: { ...commonTicks, precision: 0 } },
+            y: { beginAtZero: true, grid: commonGrid, ticks: { ...commonTicks, precision: 0, maxTicksLimit: 5 } },
           },
         }}
       />
@@ -208,7 +224,7 @@ export function RefundAnalyticsChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-56 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-48 sm:h-56 flex items-center justify-center text-center px-3 text-xs text-slate-500">
         No refund records created yet.
       </div>
     );
@@ -222,7 +238,7 @@ export function RefundAnalyticsChart({
   };
 
   return (
-    <div className="h-56">
+    <div className="h-48 sm:h-56 w-full min-w-0 relative">
       <Bar
         data={{
           labels: data.map((d) => d.status),
@@ -245,7 +261,7 @@ export function RefundAnalyticsChart({
           },
           scales: {
             x: { grid: { display: false }, ticks: commonTicks },
-            y: { beginAtZero: true, grid: commonGrid, ticks: commonTicks },
+            y: { beginAtZero: true, grid: commonGrid, ticks: { ...commonTicks, maxTicksLimit: 5 } },
           },
         }}
       />
@@ -265,14 +281,14 @@ export function CustomerActivityDoughnut({
   const total = accepted + pending + rejected;
   if (total === 0) {
     return (
-      <div className="h-52 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-44 sm:h-52 flex items-center justify-center text-center px-3 text-xs text-slate-500">
         No return claims submitted yet.
       </div>
     );
   }
 
   return (
-    <div className="relative h-52 flex items-center justify-center">
+    <div className="relative h-44 sm:h-52 w-full min-w-0 flex items-center justify-center">
       <Doughnut
         data={{
           labels: ['Accepted', 'Pending', 'Rejected'],
@@ -319,14 +335,14 @@ export function CustomerMonthlyActivityChart({
 }) {
   if (data.length === 0) {
     return (
-      <div className="h-52 flex items-center justify-center text-xs text-slate-500">
+      <div className="h-44 sm:h-52 flex items-center justify-center text-center px-3 text-xs text-slate-500">
         Monthly claim activity will appear once you submit return claims.
       </div>
     );
   }
 
   return (
-    <div className="h-52">
+    <div className="h-44 sm:h-52 w-full min-w-0 relative">
       <Bar
         data={{
           labels: data.map((d) => d.label),
@@ -365,13 +381,13 @@ export function CustomerMonthlyActivityChart({
             x: {
               stacked: true,
               grid: { display: false },
-              ticks: commonTicks,
+              ticks: { ...commonTicks, maxTicksLimit: 6 },
             },
             y: {
               stacked: true,
               beginAtZero: true,
               grid: commonGrid,
-              ticks: { ...commonTicks, precision: 0, stepSize: 1 },
+              ticks: { ...commonTicks, precision: 0, stepSize: 1, maxTicksLimit: 5 },
             },
           },
         }}

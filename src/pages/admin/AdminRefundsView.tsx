@@ -57,8 +57,8 @@ export function AdminRefundsView({
   };
 
   return (
-    <div className="space-y-5">
-      <div className="tl-card rounded-2xl p-4 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="tl-card rounded-2xl p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
         <div className="flex items-start gap-2.5 text-xs text-slate-600 max-w-xl">
           <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
             <ShieldAlert className="w-4 h-4" />
@@ -76,13 +76,13 @@ export function AdminRefundsView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search claim ID, customer, ref..."
-              className="tl-input w-full min-h-[44px] pl-8 pr-3 py-2 rounded-xl text-sm"
+              className="tl-input w-full min-h-[44px] pl-8 pr-3 py-2 rounded-xl text-base sm:text-sm"
             />
           </div>
           <select
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="tl-input min-h-[44px] px-3 py-2 rounded-xl text-sm sm:w-52"
+            className="tl-input min-h-[44px] px-3 py-2 rounded-xl text-base sm:text-sm sm:w-52"
           >
             <option value="all">All Refund Statuses</option>
             <option value="Pending">Pending</option>
@@ -118,14 +118,14 @@ export function AdminRefundsView({
               const isLocked = updatingId === r.id || isRejected || isCompleted;
 
               return (
-                <div key={r.id} className="tl-card rounded-2xl p-4 space-y-3 text-xs">
+                <div key={r.id} className="tl-card rounded-2xl p-3.5 space-y-3 text-xs min-w-0">
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5 flex-wrap font-mono-tabular">
                         <button
                           type="button"
                           onClick={() => onInspectClaim(r.claim_id)}
-                          className="text-blue-600 hover:text-blue-700 font-semibold cursor-pointer"
+                          className="text-blue-600 hover:text-blue-700 font-semibold cursor-pointer py-0.5"
                         >
                           {r.claim_code}
                         </button>
@@ -143,15 +143,15 @@ export function AdminRefundsView({
                     </span>
                   </div>
 
-                  <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 min-w-0">
                     <RefundStatusLabel status={r.refund_status} claimStatus={r.claim_status} />
-                    <span className="font-mono-tabular text-[11px] text-slate-500">
+                    <span className="font-mono-tabular text-[11px] text-slate-500 truncate max-w-full">
                       {r.transaction_ref}
                     </span>
                   </div>
 
                   {r.notes && (
-                    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2">
+                    <p className="text-[11px] text-slate-600 bg-slate-50 border border-slate-200 rounded-lg p-2.5 leading-relaxed">
                       {r.notes}
                     </p>
                   )}
@@ -164,7 +164,7 @@ export function AdminRefundsView({
                       disabled={isLocked}
                       value={r.refund_status}
                       onChange={(e) => updateStatus(r.id, e.target.value as RefundStatus)}
-                      className="tl-input w-full min-h-[44px] px-3 py-2 rounded-xl text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                      className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3 py-2 rounded-xl text-base sm:text-sm cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                     >
                       <option value="Pending">Pending</option>
                       <option value="Processing">Processing</option>

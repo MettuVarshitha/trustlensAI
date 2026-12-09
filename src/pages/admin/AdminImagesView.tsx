@@ -52,10 +52,24 @@ export function AdminImagesView({
     return () => clearTimeout(timer);
   }, [search, viewFilter, assessmentFilter]);
 
+  useEffect(() => {
+    if (!activeImage) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActiveImage(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [activeImage]);
+
   return (
-    <div className="space-y-5">
-      <div className="tl-card rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 flex-1">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="tl-card rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 flex-1">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
             <input
@@ -63,14 +77,14 @@ export function AdminImagesView({
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               placeholder="Search claim ID, customer, filename..."
-              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-sm"
+              className="tl-input w-full min-h-[44px] pl-10 pr-3.5 py-2.5 rounded-xl text-base sm:text-sm"
             />
           </div>
 
           <select
             value={viewFilter}
             onChange={(e) => setViewFilter(e.target.value)}
-            className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+            className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
           >
             <option value="all">All Views</option>
             <option value="front">Front View</option>
@@ -82,7 +96,7 @@ export function AdminImagesView({
           <select
             value={assessmentFilter}
             onChange={(e) => setAssessmentFilter(e.target.value)}
-            className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm"
+            className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm"
           >
             <option value="all">All Assessments</option>
             <option value="Likely AI-Generated">Likely AI-Generated</option>
@@ -110,11 +124,11 @@ export function AdminImagesView({
           description="Product photographs uploaded by customers during claim submission will appear here for visual inspection."
         />
       ) : (
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3 sm:gap-4">
           {images.map((img) => (
             <div
               key={img.id}
-              className="group tl-card tl-card-interactive rounded-2xl overflow-hidden flex flex-col"
+              className="group tl-card tl-card-interactive rounded-2xl overflow-hidden flex flex-col min-w-0"
             >
               <div className="relative aspect-4/3 bg-slate-100 overflow-hidden">
                 <img
@@ -126,14 +140,14 @@ export function AdminImagesView({
                 <button
                   type="button"
                   onClick={() => setActiveImage(img)}
-                  className="absolute bottom-2.5 right-2.5 min-w-[38px] min-h-[38px] flex items-center justify-center rounded-lg bg-white/95 hover:bg-blue-600 border border-slate-200 hover:border-blue-600 text-slate-700 hover:text-white shadow-sm transition-colors cursor-pointer"
+                  className="absolute bottom-2.5 right-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/95 hover:bg-blue-600 border border-slate-200 hover:border-blue-600 text-slate-700 hover:text-white shadow-sm transition-colors cursor-pointer"
                   aria-label="Open image inspector"
                 >
                   <Maximize2 className="w-4 h-4" />
                 </button>
               </div>
-              <div className="p-4 space-y-2.5 text-xs flex-1 flex flex-col justify-between">
-                <div>
+              <div className="p-3.5 sm:p-4 space-y-2.5 text-xs flex-1 flex flex-col justify-between min-w-0">
+                <div className="min-w-0">
                   <div className="flex items-center justify-between gap-2">
                     <div className="flex items-center gap-1.5 min-w-0">
                       <span className="font-mono-tabular font-semibold text-slate-900 truncate">
@@ -150,7 +164,7 @@ export function AdminImagesView({
                     By {img.customer_name} · {formatDateTime(img.uploaded_at)}
                   </div>
                 </div>
-                <div className="pt-2.5 border-t border-slate-200 flex items-center justify-between gap-2">
+                <div className="pt-2.5 border-t border-slate-200 flex flex-wrap items-center justify-between gap-2">
                   <AIAssessmentLabel
                     assessment={img.combined_assessment}
                     isSimulated={img.is_demo === 1}
@@ -158,7 +172,7 @@ export function AdminImagesView({
                   <button
                     type="button"
                     onClick={() => onInspectClaim(img.claim_id)}
-                    className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-medium cursor-pointer whitespace-nowrap transition-colors py-1"
+                    className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-medium cursor-pointer whitespace-nowrap transition-colors min-h-[36px] py-1"
                   >
                     <span>Open Claim</span>
                     <ExternalLink className="w-3 h-3" />
@@ -172,17 +186,17 @@ export function AdminImagesView({
 
       {activeImage && (
         <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-2 sm:p-4"
+          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4"
           onClick={() => setActiveImage(null)}
         >
           <div
-            className="bg-white border border-slate-200 rounded-2xl max-w-4xl w-full p-4 sm:p-6 space-y-4 shadow-xl"
+            className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl max-w-4xl w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-center justify-between gap-4">
+            <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
               <div className="min-w-0">
                 <div className="flex items-center gap-2 font-display font-semibold text-sm text-slate-900 flex-wrap">
-                  <span>
+                  <span className="truncate">
                     {activeImage.claim_code} · {activeImage.product_name} ({activeImage.view_type} view)
                   </span>
                   {activeImage.is_demo === 1 && <DemoDataTag />}
@@ -195,21 +209,21 @@ export function AdminImagesView({
               <button
                 type="button"
                 onClick={() => setActiveImage(null)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-100 cursor-pointer shrink-0"
+                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer shrink-0"
                 aria-label="Close image inspector"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="relative bg-slate-100 border border-slate-200 rounded-xl overflow-hidden flex items-center justify-center max-h-[65vh]">
+            <div className="flex-1 min-h-0 bg-slate-100 flex items-center justify-center p-3 sm:p-4 overflow-auto overscroll-contain">
               <img
                 src={authorizedUrl(`/api/images/${activeImage.id}/file`)}
                 alt={activeImage.original_filename}
                 referrerPolicy="no-referrer"
-                className="max-h-[65vh] object-contain"
+                className="max-h-full sm:max-h-[65vh] max-w-full object-contain rounded-lg"
               />
             </div>
-            <div className="flex flex-wrap items-center justify-between gap-3 text-xs pt-1">
+            <div className="px-3.5 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 tl-pb-safe">
               <AIAssessmentLabel
                 assessment={activeImage.combined_assessment}
                 isSimulated={activeImage.is_demo === 1}

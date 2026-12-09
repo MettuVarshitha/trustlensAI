@@ -90,9 +90,9 @@ export function AdminReportsView() {
   };
 
   return (
-    <div className="space-y-5">
-      <div className="tl-card rounded-2xl p-4 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+    <div className="space-y-4 sm:space-y-5">
+      <div className="tl-card rounded-2xl p-3.5 sm:p-5 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
           <div>
             <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5">
               <Calendar className="w-3.5 h-3.5 text-blue-600" />
@@ -102,7 +102,7 @@ export function AdminReportsView() {
               type="date"
               value={startDate}
               onChange={(e) => setStartDate(e.target.value)}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-mono-tabular"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2 rounded-xl text-base sm:text-sm font-mono-tabular"
             />
           </div>
           <div>
@@ -114,7 +114,7 @@ export function AdminReportsView() {
               type="date"
               value={endDate}
               onChange={(e) => setEndDate(e.target.value)}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2 rounded-xl text-sm font-mono-tabular"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2 rounded-xl text-base sm:text-sm font-mono-tabular"
             />
           </div>
           <div>
@@ -124,7 +124,7 @@ export function AdminReportsView() {
             <select
               value={decision}
               onChange={(e) => setDecision(e.target.value)}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2 rounded-xl text-base sm:text-sm"
             >
               <option value="all">All Claims (Reviewed & Pending)</option>
               <option value="reviewed">Reviewed Claims Only</option>
@@ -141,7 +141,7 @@ export function AdminReportsView() {
             <select
               value={status}
               onChange={(e) => setStatus(e.target.value)}
-              className="tl-input w-full min-h-[44px] px-3.5 py-2 rounded-xl text-sm"
+              className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2 rounded-xl text-base sm:text-sm"
             >
               <option value="all">All Statuses</option>
               <option value="Manual Review Required">Manual Review Required</option>
@@ -215,10 +215,10 @@ export function AdminReportsView() {
           {/* Mobile card list */}
           <div className="grid grid-cols-1 gap-3 md:hidden">
             {rows.map((r) => (
-              <div key={r.claim_code} className="tl-card rounded-2xl p-4 space-y-2.5 text-xs">
+              <div key={r.claim_code} className="tl-card rounded-2xl p-3.5 space-y-2.5 text-xs min-w-0">
                 <div className="flex items-start justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="flex items-center gap-1.5 font-mono-tabular font-semibold text-slate-900">
+                    <div className="flex items-center gap-1.5 flex-wrap font-mono-tabular font-semibold text-slate-900">
                       <span>{r.claim_code}</span>
                       {r.is_demo === 1 && <DemoDataTag />}
                     </div>
@@ -237,7 +237,7 @@ export function AdminReportsView() {
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
                   <AIAssessmentLabel
                     assessment={r.overall_ai_assessment as CombinedAssessment}
                     isSimulated={r.is_demo === 1}
@@ -245,29 +245,33 @@ export function AdminReportsView() {
                   <ClaimStatusLabel status={r.claim_status as ClaimStatus} />
                 </div>
 
-                <div className="tl-surface-inset rounded-xl p-2.5 space-y-1 text-[11px]">
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Detection Engine:</span>
-                    <span className="font-medium text-slate-800">{r.detection_engine}</span>
+                <div className="tl-surface-inset rounded-xl p-2.5 space-y-1.5 text-[11px]">
+                  <div className="flex justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 shrink-0">Detection Engine:</span>
+                    <span className="font-medium text-slate-800 text-right truncate">
+                      {r.detection_engine}
+                    </span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Confidence:</span>
-                    <span className="font-mono-tabular text-slate-800">
+                  <div className="flex justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 shrink-0">Confidence:</span>
+                    <span className="font-mono-tabular text-slate-800 text-right truncate">
                       {r.detection_confidence_display}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Admin Decision:</span>
-                    <span className="font-semibold text-slate-900">
+                  <div className="flex justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 shrink-0">Admin Decision:</span>
+                    <span className="font-semibold text-slate-900 text-right truncate">
                       {r.admin_decision || 'Pending Review'}
                     </span>
                   </div>
-                  <div className="flex justify-between gap-2">
-                    <span className="text-slate-500">Payment / Refund:</span>
-                    <span className="font-medium text-slate-800">{r.payment_refund_status}</span>
+                  <div className="flex justify-between gap-2 min-w-0">
+                    <span className="text-slate-500 shrink-0">Payment / Refund:</span>
+                    <span className="font-medium text-slate-800 text-right truncate">
+                      {r.payment_refund_status}
+                    </span>
                   </div>
                   {(r.rejection_reason || r.admin_remarks) && (
-                    <div className="pt-1 border-t border-slate-200 text-slate-600">
+                    <div className="pt-1.5 border-t border-slate-200 text-slate-600 leading-relaxed break-words">
                       {r.rejection_reason
                         ? `Reason: ${r.rejection_reason}`
                         : `Remarks: ${r.admin_remarks}`}

@@ -98,6 +98,25 @@ export function AdminClaimDetailModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claimId, hasPendingTruthScan]);
 
+  useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (zoomedImage) {
+          setZoomedImage(null);
+        } else {
+          onClose();
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [zoomedImage, onClose]);
+
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
@@ -178,58 +197,70 @@ export function AdminClaimDetailModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
+    <div
+      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl w-full max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
+        onClick={(e) => e.stopPropagation()}
+      >
         {/* Header */}
-        <div className="px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
+        <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
+            <div className="hidden sm:flex w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 items-center justify-center text-blue-600 shrink-0">
               <ScanSearch className="w-4 h-4" />
             </div>
             <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <h2 className="font-display font-semibold text-base text-slate-900 truncate">
-                  {data ? `Claim Inspection · ${data.claim.claim_code}` : 'Claim Inspection'}
+              <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap">
+                <h2 className="font-display font-semibold text-sm sm:text-base text-slate-900 truncate">
+                  {data ? `Claim · ${data.claim.claim_code}` : 'Claim Inspection'}
                 </h2>
                 {data?.claim.is_demo === 1 && <DemoDataTag />}
               </div>
               {data && (
-                <p className="text-xs text-slate-500 mt-0.5 truncate">
-                  {data.claim.customer_name} ({data.claim.customer_email}) · Submitted{' '}
-                  {formatDateTime(data.claim.created_at)}
+                <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 truncate">
+                  {data.claim.customer_name} · {formatDateTime(data.claim.created_at)}
                 </p>
               )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             {data && data.claim.is_demo !== 1 && (
               <button
                 type="button"
                 onClick={handleReverify}
                 disabled={reverifying}
-                className="tl-btn-secondary inline-flex items-center gap-1.5 px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50"
+                className="tl-btn-secondary inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-2 min-h-[40px] rounded-xl text-xs font-medium cursor-pointer disabled:opacity-50"
               >
                 <RefreshCw
                   className={`w-3.5 h-3.5 text-blue-600 ${reverifying ? 'animate-spin' : ''}`}
                 />
-                <span>{reverifying ? 'Analyzing...' : 'Re-run AI Check'}</span>
+                <span className="sm:hidden">{reverifying ? 'Checking...' : 'Re-check'}</span>
+                <span className="hidden sm:inline">
+                  {reverifying ? 'Analyzing...' : 'Re-run AI Check'}
+                </span>
               </button>
             )}
-            {data?.claim.is_demo === 1 && <SimulatedTag />}
+            {data?.claim.is_demo === 1 && (
+              <span className="hidden sm:inline-flex">
+                <SimulatedTag />
+              </span>
+            )}
             <button
               type="button"
               onClick={onClose}
               className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 transition-colors cursor-pointer"
               aria-label="Close modal"
             >
-              <X className="w-4 h-4" />
+              <X className="w-5 h-5 sm:w-4 sm:h-4" />
             </button>
           </div>
         </div>
 
         {/* Body */}
-        <div className="p-4 sm:p-6 overflow-y-auto space-y-6">
+        <div className="p-3.5 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-5 sm:space-y-6 tl-pb-safe">
           {loading ? (
             <div className="h-56 flex flex-col items-center justify-center gap-3 text-sm text-slate-500">
               <RefreshCw className="w-5 h-5 text-blue-600 animate-spin" />
@@ -245,7 +276,7 @@ export function AdminClaimDetailModal({
               )}
 
               {/* Key summary metadata */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 tl-surface-inset rounded-2xl p-4 text-xs">
+              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tl-surface-inset rounded-2xl p-3.5 sm:p-4 text-xs">
                 <div>
                   <span className="text-slate-500 block mb-1.5">Claim Status</span>
                   <ClaimStatusLabel status={data.claim.status} />
@@ -289,8 +320,8 @@ export function AdminClaimDetailModal({
               </div>
 
               {/* Product & damage descriptions */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs tl-surface-inset rounded-2xl p-4 sm:p-5">
-                <div className="space-y-1.5">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs tl-surface-inset rounded-2xl p-3.5 sm:p-5">
+                <div className="space-y-1.5 min-w-0">
                   <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
                     Product & Category
                   </div>
@@ -300,7 +331,7 @@ export function AdminClaimDetailModal({
                   </div>
                   <p className="text-slate-600 leading-relaxed">{data.claim.product_description}</p>
                 </div>
-                <div className="space-y-1.5 md:border-l md:border-slate-200 md:pl-5">
+                <div className="space-y-1.5 min-w-0 border-t border-slate-200 pt-3.5 md:border-t-0 md:pt-0 md:border-l md:pl-5">
                   <div className="text-[11px] uppercase tracking-wider text-slate-500 font-semibold">
                     Return Reason & Reported Damage
                   </div>
@@ -338,9 +369,9 @@ export function AdminClaimDetailModal({
                   return (
                     <div
                       key={img.id}
-                      className="tl-surface-inset rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5"
+                      className="tl-surface-inset rounded-2xl p-3.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5"
                     >
-                      <div className="lg:col-span-3 space-y-2.5">
+                      <div className="lg:col-span-3 space-y-2.5 min-w-0">
                         <div className="relative group aspect-4/3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                           <img
                             src={authorizedUrl(`/api/images/${img.id}/file`)}
@@ -351,24 +382,24 @@ export function AdminClaimDetailModal({
                           <button
                             type="button"
                             onClick={() => setZoomedImage(img)}
-                            className="absolute bottom-2.5 right-2.5 min-w-[40px] min-h-[40px] flex items-center justify-center rounded-lg bg-white/95 hover:bg-blue-600 border border-slate-200 hover:border-blue-600 text-slate-700 hover:text-white shadow-sm transition-colors cursor-pointer"
+                            className="absolute bottom-2.5 right-2.5 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl bg-white/95 hover:bg-blue-600 border border-slate-200 hover:border-blue-600 text-slate-700 hover:text-white shadow-sm transition-colors cursor-pointer"
                             aria-label="Inspect full size image"
                           >
                             <Maximize2 className="w-4 h-4" />
                           </button>
                         </div>
                         <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
-                          <span className="capitalize font-medium text-slate-800">
+                          <span className="capitalize font-medium text-slate-800 shrink-0">
                             {img.view_type} view
                           </span>
-                          <span className="font-mono-tabular truncate max-w-[140px]">
+                          <span className="font-mono-tabular truncate">
                             {img.original_filename}
                           </span>
                         </div>
                       </div>
 
-                      <div className="lg:col-span-9 space-y-3 text-xs">
-                        <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+                      <div className="lg:col-span-9 space-y-3 text-xs min-w-0">
+                        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 pb-2.5 border-b border-slate-200">
                           <div className="flex flex-wrap items-center gap-2">
                             <AIAssessmentLabel
                               assessment={img.combined_assessment}
@@ -387,7 +418,7 @@ export function AdminClaimDetailModal({
                               type="button"
                               onClick={() => handleRunDetectraReview(img.id)}
                               disabled={isDetectraRunning}
-                              className="tl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
+                              className="tl-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-1.5 min-h-[44px] sm:min-h-[36px] rounded-xl sm:rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
                             >
                               {isDetectraRunning ? (
                                 <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
@@ -439,13 +470,13 @@ export function AdminClaimDetailModal({
               {/* Admin decision panel */}
               <form
                 onSubmit={handleReviewSubmit}
-                className="tl-surface-inset rounded-2xl p-4 sm:p-6 space-y-4 border border-slate-200"
+                className="tl-surface-inset rounded-2xl p-3.5 sm:p-6 space-y-4 border border-slate-200"
               >
                 <div className="flex items-center gap-2.5">
                   <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
                     <ShieldCheck className="w-4 h-4" />
                   </div>
-                  <div>
+                  <div className="min-w-0">
                     <h3 className="font-display font-semibold text-sm text-slate-900">
                       Authorized Administrator Decision
                     </h3>
@@ -455,11 +486,11 @@ export function AdminClaimDetailModal({
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
                   <button
                     type="button"
                     onClick={() => setDecision('Accepted')}
-                    className={`min-h-[44px] py-3 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                    className={`min-h-[46px] py-3 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                       decision === 'Accepted'
                         ? 'border-emerald-600 bg-emerald-50 text-emerald-800 shadow-xs'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
@@ -471,7 +502,7 @@ export function AdminClaimDetailModal({
                   <button
                     type="button"
                     onClick={() => setDecision('Additional Evidence Requested')}
-                    className={`min-h-[44px] py-3 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                    className={`min-h-[46px] py-3 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                       decision === 'Additional Evidence Requested'
                         ? 'border-amber-600 bg-amber-50 text-amber-800 shadow-xs'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
@@ -483,7 +514,7 @@ export function AdminClaimDetailModal({
                   <button
                     type="button"
                     onClick={() => setDecision('Rejected')}
-                    className={`min-h-[44px] py-3 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
+                    className={`min-h-[46px] py-3 px-3.5 rounded-xl border text-xs font-semibold flex items-center justify-center gap-2 cursor-pointer transition-all ${
                       decision === 'Rejected'
                         ? 'border-rose-600 bg-rose-50 text-rose-800 shadow-xs'
                         : 'border-slate-200 bg-white text-slate-700 hover:border-slate-300'
@@ -505,7 +536,7 @@ export function AdminClaimDetailModal({
                       value={reason}
                       onChange={(e) => setReason(e.target.value)}
                       placeholder="Specify verified policy or evidence reason for rejecting this claim..."
-                      className="tl-input w-full min-h-[44px] px-3.5 py-2.5 rounded-xl text-sm border-rose-300 focus:border-rose-500"
+                      className="tl-input w-full min-h-[46px] sm:min-h-[44px] px-3.5 py-2.5 rounded-xl text-base sm:text-sm border-rose-300 focus:border-rose-500"
                     />
                   </div>
                 )}
@@ -526,7 +557,7 @@ export function AdminClaimDetailModal({
                         ? 'e.g., Please upload a clear photo of the serial label under natural lighting.'
                         : 'Internal or customer-facing decision notes...'
                     }
-                    className="tl-input w-full px-3.5 py-2.5 rounded-xl text-sm resize-y"
+                    className="tl-input w-full px-3.5 py-2.5 rounded-xl text-base sm:text-sm resize-y"
                   />
                 </div>
 
@@ -534,7 +565,7 @@ export function AdminClaimDetailModal({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="tl-btn-primary w-full sm:w-auto min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60"
+                    className="tl-btn-primary w-full sm:w-auto min-h-[48px] sm:min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-60"
                   >
                     {submitting ? 'Saving Decision...' : `Record Decision: ${decision}`}
                   </button>
@@ -583,15 +614,15 @@ export function AdminClaimDetailModal({
       {/* Responsive lightbox for zoomed image inspection */}
       {zoomedImage && (
         <div
-          className="fixed inset-0 z-[60] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+          className="fixed inset-0 z-[60] bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-0 sm:p-6"
           onClick={() => setZoomedImage(null)}
         >
           <div
-            className="w-full max-w-4xl max-h-[92vh] bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+            className="w-full max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[92vh] bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl overflow-hidden shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+              <div className="flex items-center gap-2 min-w-0 flex-wrap">
                 <span className="capitalize font-mono-tabular text-xs font-medium text-slate-800 truncate">
                   {zoomedImage.view_type} view · {zoomedImage.original_filename}
                 </span>
@@ -606,15 +637,15 @@ export function AdminClaimDetailModal({
                 className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-600 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer shrink-0"
                 aria-label="Close zoom preview"
               >
-                <X className="w-4 h-4" />
+                <X className="w-5 h-5 sm:w-4 sm:h-4" />
               </button>
             </div>
-            <div className="bg-slate-100 flex items-center justify-center p-2 sm:p-4 overflow-auto">
+            <div className="flex-1 min-h-0 bg-slate-100 flex items-center justify-center p-3 sm:p-4 overflow-auto overscroll-contain tl-pb-safe">
               <img
                 src={authorizedUrl(`/api/images/${zoomedImage.id}/file`)}
                 alt={zoomedImage.original_filename}
                 referrerPolicy="no-referrer"
-                className="max-h-[75vh] w-auto object-contain rounded-lg"
+                className="max-h-full sm:max-h-[75vh] max-w-full w-auto object-contain rounded-lg"
               />
             </div>
           </div>
