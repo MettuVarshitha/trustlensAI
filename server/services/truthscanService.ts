@@ -556,16 +556,22 @@ function sanitizeTruthScanFilename(originalFilename: string, ext: string): strin
   return `${base || 'evidence'}${ext}`;
 }
 
-function sanitizeUrlForLog(rawUrl: string): string {
+const TRUTHSCAN_PROD_STORAGE_BASE_URL = 'https://ai-image-detector-prod.nyc3.digitaloceanspaces.com';
+const TRUTHSCAN_DEV_STORAGE_BASE_URL = 'https://ai-image-detector-dev.nyc3.digitaloceanspaces.com';
+
+function getSafeUrlParts(rawUrl: string): { host: string; path: string } {
   try {
     const parsed = new URL(rawUrl);
-    return `${parsed.origin}${parsed.pathname}`;
+    return {
+      host: parsed.hostname || '[unknown-host]',
+      path: parsed.pathname || '/',
+    };
   } catch {
-    return '[invalid-url]';
+    return { host: '[invalid-host]', path: '[invalid-path]' };
   }
 }
 
-function sanitizeErrorTextForLog(rawText: string, maxLen = 180): string {
+function sanitizeErrorTextForLog(rawText: string, maxLen = 240): string {
   const cleaned = String(rawText || '')
     .replace(/\s+/g, ' ')
     .replace(/\?[^\s"'<>]+/g, '?[redacted]')
@@ -573,26 +579,60 @@ function sanitizeErrorTextForLog(rawText: string, maxLen = 180): string {
   return cleaned.slice(0, maxLen);
 }
 
-export function buildTruthScanStorageUrl(presignedUrl: string, filePath?: string | null): string {
-  const rawFilePath = (filePath || '').trim();
-  const cleanFilePath = rawFilePath.replace(/^\/+/, '');
-  try {
-    const parsed = new URL(presignedUrl);
-    const parsedPath = parsed.pathname.replace(/^\/+/, '');
-    // Preserve the exact bucket and object key path uploaded via PUT presigned_url.
-    if (parsedPath) {
-      return `${parsed.origin}/${parsedPath}`;
-    }
-    if (/^https?:\/\//i.test(rawFilePath)) {
-      return rawFilePath;
-    }
-    return cleanFilePath ? `${parsed.origin}/${cleanFilePath}` : parsed.origin;
-  } catch {
-    if (/^https?:\/\//i.test(rawFilePath)) {
-      return rawFilePath;
-    }
-    return `https://ai-image-detector-prod.nyc3.digitaloceanspaces.com/${cleanFilePath}`;
+export interface TruthScanPresignPayload {
+  status?: string;
+  presigned_url?: string;
+  file_path?: string;
+  document_id?: string;
+  public_url?: string;
+  file_url?: string;
+  object_url?: string;
+  cdn_url?: string;
+}
+
+export function resolveTruthScanStorageBaseUrl(
+  apiBaseUrl: string = config.truthscan.baseUrl,
+  presignedUrl?: string
+): string {
+  const combined = `${apiBaseUrl || ''} ${presignedUrl || ''}`.toLowerCase();
+  if (combined.includes('ai-image-detector-dev')) {
+    return TRUTHSCAN_DEV_STORAGE_BASE_URL;
   }
+  return TRUTHSCAN_PROD_STORAGE_BASE_URL;
+}
+
+/**
+ * Constructs the canonical storage URL expected by POST /detect per TruthScan's official
+ * Image API docs and SDK:
+ * - Presigned upload URLs (including upload-only proxies like
+ *   `image-presigned-upload-aws.ai-assets-cdn.com` which only accept PUT/OPTIONS)
+ *   must ONLY be used for the PUT upload, never as the /detect `url` host.
+ * - /detect expects `https://ai-image-detector-prod.nyc3.digitaloceanspaces.com/<FILE_PATH>`
+ *   (or an explicit public/object/cdn URL if returned by /get-presigned-url).
+ */
+export function buildTruthScanStorageUrl(
+  presignedUrl: string,
+  filePath?: string | null,
+  presignPayload?: TruthScanPresignPayload | null,
+  apiBaseUrl: string = config.truthscan.baseUrl
+): string {
+  if (presignPayload) {
+    for (const field of ['public_url', 'file_url', 'object_url', 'cdn_url'] as const) {
+      const candidate = presignPayload[field];
+      if (typeof candidate === 'string' && /^https?:\/\//i.test(candidate.trim())) {
+        return candidate.trim();
+      }
+    }
+  }
+
+  const rawFilePath = (filePath || '').trim();
+  if (/^https?:\/\//i.test(rawFilePath)) {
+    return rawFilePath;
+  }
+
+  const cleanFilePath = rawFilePath.replace(/^\/+/, '');
+  const storageBase = resolveTruthScanStorageBaseUrl(apiBaseUrl, presignedUrl).replace(/\/+$/, '');
+  return cleanFilePath ? `${storageBase}/${cleanFilePath}` : '';
 }
 
 export function buildTruthScanPutHeaders(
@@ -702,7 +742,7 @@ async function submitFileToTruthScan(
     if (presignRes.status === 429) {
       const retryAfter = presignRes.headers.get('X-RateLimit-Retry-After') || 'a few seconds';
       console.warn(
-        `[TrustLens AI][TruthScan] /get-presigned-url rate limited (429, retryAfter=${retryAfter}) for ${safeName}.`
+        `[TrustLens AI][TruthScan] /get-presigned-url rate limited (HTTP 429, retryAfter=${retryAfter}) for ${safeName}.`
       );
       return {
         ok: false,
@@ -726,37 +766,46 @@ async function submitFileToTruthScan(
       };
     }
 
-    const presignJson = (await presignRes.json().catch(() => null)) as {
-      presigned_url?: string;
-      file_path?: string;
-    } | null;
+    const presignJson = (await presignRes.json().catch(() => null)) as TruthScanPresignPayload | null;
     if (!presignJson?.presigned_url) {
       console.warn(
-        `[TrustLens AI][TruthScan] /get-presigned-url missing presigned_url for ${safeName}.`
+        `[TrustLens AI][TruthScan] /get-presigned-url (HTTP ${presignRes.status}) missing presigned_url for ${safeName}.`
       );
       return {
         ok: false,
         jobId: null,
         terminalStatus: 'unavailable',
-        errorMessage: 'TruthScan did not return a presigned_url.',
+        errorMessage: 'TruthScan did not return presigned_url.',
       };
     }
 
-    const storageUrl = buildTruthScanStorageUrl(presignJson.presigned_url, presignJson.file_path);
-    const safeStorageUrl = sanitizeUrlForLog(storageUrl);
-    if (!/^https?:\/\/[^/]+\/.+/i.test(storageUrl)) {
+    const storageUrl = buildTruthScanStorageUrl(
+      presignJson.presigned_url,
+      presignJson.file_path,
+      presignJson,
+      baseUrl
+    );
+    const presignParts = getSafeUrlParts(presignJson.presigned_url);
+    const detectParts = getSafeUrlParts(storageUrl);
+    const cleanFilePath = (presignJson.file_path || '').trim().replace(/^\/+/, '');
+
+    if (!storageUrl || !/^https?:\/\/[^/]+\/.+/i.test(storageUrl)) {
       console.warn(
-        `[TrustLens AI][TruthScan] Presigned URL missing bucket/object path (${safeStorageUrl}) for ${safeName}.`
+        `[TrustLens AI][TruthScan] /get-presigned-url (HTTP ${presignRes.status}) missing usable file_path/object URL | presignHost=${presignParts.host} | presignPath=${presignParts.path} | filePath=${cleanFilePath || '(missing)'}`
       );
       return {
         ok: false,
         jobId: null,
         terminalStatus: 'unavailable',
-        errorMessage: 'TruthScan returned an invalid storage presigned URL.',
+        errorMessage: 'TruthScan did not return a valid file_path for detection.',
       };
     }
 
-    // Step 2: Direct PUT upload to object storage (empty body on 200/204)
+    console.info(
+      `[TrustLens AI][TruthScan] Presign OK (HTTP ${presignRes.status}) | presignHost=${presignParts.host} | presignPath=${presignParts.path} | filePath=${cleanFilePath || '(explicit-url)'} | detectHost=${detectParts.host} | detectPath=${detectParts.path}`
+    );
+
+    // Step 2: Direct PUT upload to object storage (presigned_url used exclusively for PUT)
     const { headers: putHeaders, signedHeaderNames } = buildTruthScanPutHeaders(
       presignJson.presigned_url,
       contentType
@@ -778,7 +827,7 @@ async function submitFileToTruthScan(
       const putErrText = await putRes.text().catch(() => '');
       const safePutErr = sanitizeErrorTextForLog(putErrText);
       console.warn(
-        `[TrustLens AI][TruthScan] Storage PUT failed (HTTP ${putRes.status}) at ${safeStorageUrl} | contentType=${contentType} | signedHeaders=${signedHeaderNames.join(';') || 'none'} | body=${safePutErr || '(empty)'}`
+        `[TrustLens AI][TruthScan] Storage PUT failed (HTTP ${putRes.status}) | host=${presignParts.host} | path=${presignParts.path} | contentType=${contentType} | signedHeaders=${signedHeaderNames.join(';') || 'none'} | body=${safePutErr || '(empty)'}`
       );
       return {
         ok: false,
@@ -788,8 +837,11 @@ async function submitFileToTruthScan(
       };
     }
     await putRes.body?.cancel().catch(() => {});
+    console.info(
+      `[TrustLens AI][TruthScan] Storage PUT OK (HTTP ${putRes.status}) | host=${presignParts.host} | path=${presignParts.path}`
+    );
 
-    // Step 3: Trigger /detect job against exact uploaded storage object URL
+    // Step 3: Trigger /detect job referencing the official storage host + returned file_path
     const detectRes = await fetchWithTimeout(`${baseUrl}/detect`, {
       method: 'POST',
       headers: {
@@ -810,7 +862,7 @@ async function submitFileToTruthScan(
     if (detectRes.status === 429) {
       const retryAfter = detectRes.headers.get('X-RateLimit-Retry-After') || 'a few seconds';
       console.warn(
-        `[TrustLens AI][TruthScan] /detect rate limited (429, retryAfter=${retryAfter}) for ${safeStorageUrl}.`
+        `[TrustLens AI][TruthScan] /detect rate limited (HTTP 429, retryAfter=${retryAfter}) | detectHost=${detectParts.host} | detectPath=${detectParts.path}`
       );
       return {
         ok: false,
@@ -821,6 +873,7 @@ async function submitFileToTruthScan(
     }
 
     const detectText = await detectRes.text().catch(() => '');
+    const safeDetectBody = sanitizeErrorTextForLog(detectText);
     let detectJson: Record<string, unknown> = {};
     try {
       detectJson = detectText ? (JSON.parse(detectText) as Record<string, unknown>) : {};
@@ -832,9 +885,9 @@ async function submitFileToTruthScan(
       const apiErr =
         typeof detectJson.error === 'string'
           ? sanitizeErrorTextForLog(detectJson.error)
-          : sanitizeErrorTextForLog(detectText) || `HTTP ${detectRes.status}`;
+          : safeDetectBody || `HTTP ${detectRes.status}`;
       console.warn(
-        `[TrustLens AI][TruthScan] /detect rejected (HTTP ${detectRes.status}) for ${safeStorageUrl}: ${apiErr}`
+        `[TrustLens AI][TruthScan] /detect rejected (HTTP ${detectRes.status}) | detectHost=${detectParts.host} | detectPath=${detectParts.path} | body=${safeDetectBody || '(empty)'}`
       );
       return {
         ok: false,
@@ -843,6 +896,10 @@ async function submitFileToTruthScan(
         errorMessage: `TruthScan /detect rejected (${detectRes.status}): ${apiErr}`,
       };
     }
+
+    console.info(
+      `[TrustLens AI][TruthScan] /detect accepted (HTTP ${detectRes.status}) | detectHost=${detectParts.host} | detectPath=${detectParts.path} | jobId=${detectJson.id} | status=${String(detectJson.status || 'pending')}`
+    );
 
     return {
       ok: true,
