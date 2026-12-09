@@ -58,4 +58,17 @@ export const config = {
       (process.env.GEMINI_VISION_MODEL || 'gemini-3.1-flash-lite').trim() ||
       'gemini-3.1-flash-lite',
   },
+  truthscan: {
+    apiKey: (process.env.TRUTHSCAN_API_KEY || '').trim(),
+    baseUrl:
+      (process.env.TRUTHSCAN_BASE_URL || 'https://detect-image.truthscan.com')
+        .trim()
+        .replace(/\/+$/, '') || 'https://detect-image.truthscan.com',
+    requestTimeoutMs: Math.max(
+      4000,
+      Number(process.env.TRUTHSCAN_REQUEST_TIMEOUT_MS || 12_000) || 12_000
+    ),
+    generateAnalysisDetails:
+      (process.env.TRUTHSCAN_ANALYSIS_DETAILS || 'true').trim().toLowerCase() !== 'false',
+  },
 };

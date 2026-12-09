@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
   AlertCircle,
+  AlertTriangle,
   CheckCircle2,
   Cpu,
   HelpCircle,
@@ -12,9 +13,9 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiGet, apiPost, authorizedUrl } from '../../api/client';
-import { DetectraAnalysisPanel } from '../../components/DetectraAnalysisPanel';
 import {
   AIAssessmentLabel,
+  AdminTruthScanCard,
   ClaimStatusLabel,
   DemoDataTag,
   OpenAIAnalysisPanel,
@@ -27,7 +28,10 @@ import type {
   AdminReviewRecord,
   ClaimImageWithDetection,
   ClaimSummary,
+  DetectorDisagreementInfo,
+  OpenAIImageAnalysis,
   RefundRecord,
+  TruthScanAnalysis,
 } from '../../types';
 
 interface AdminClaimDetailResponse {
@@ -56,20 +60,43 @@ export function AdminClaimDetailModal({
   const [remarks, setRemarks] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [reverifying, setReverifying] = useState(false);
+  const [detectraReviewingIds, setDetectraReviewingIds] = useState<Record<number, boolean>>({});
   const [zoomedImage, setZoomedImage] = useState<ClaimImageWithDetection | null>(null);
-  const [detectraRunAllCount, setDetectraRunAllCount] = useState(0);
 
-  const load = () => {
-    setLoading(true);
+  const load = (silent = false) => {
+    if (!silent) setLoading(true);
     apiGet<AdminClaimDetailResponse>(`/api/admin/claims/${claimId}`)
       .then((res) => setData(res))
-      .catch((err) => setError(err instanceof Error ? err.message : 'Failed to load claim details.'))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (!silent) setError(err instanceof Error ? err.message : 'Failed to load claim details.');
+      })
+      .finally(() => {
+        if (!silent) setLoading(false);
+      });
   };
 
   useEffect(() => {
     load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [claimId]);
+
+  const hasPendingTruthScan = Boolean(
+    data?.claim?.status === 'AI Verification Pending' ||
+      data?.images?.some(
+        (img) =>
+          img.truthscan_analysis?.status === 'pending' ||
+          img.truthscan_analysis?.status === 'analyzing'
+      )
+  );
+
+  useEffect(() => {
+    if (!hasPendingTruthScan) return;
+    const timer = window.setInterval(() => {
+      load(true);
+    }, 3000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [claimId, hasPendingTruthScan]);
 
   const handleReviewSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,7 +124,7 @@ export function AdminClaimDetailModal({
     setError('');
     try {
       await apiPost(`/api/admin/claims/${claimId}/reverify`);
-      load();
+      load(true);
       onUpdated();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to re-run AI verification.');
@@ -106,9 +133,53 @@ export function AdminClaimDetailModal({
     }
   };
 
+  const handleRunDetectraReview = async (imageId: number) => {
+    if (detectraReviewingIds[imageId]) return;
+    setDetectraReviewingIds((prev) => ({ ...prev, [imageId]: true }));
+    setError('');
+    try {
+      const res = await apiPost<{
+        message?: string;
+        openai_analysis?: OpenAIImageAnalysis;
+        truthscan_analysis?: TruthScanAnalysis;
+        detector_disagreement?: DetectorDisagreementInfo;
+      }>(`/api/admin/claims/${claimId}/images/${imageId}/detectra-review`);
+
+      setData((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          images: prev.images.map((img) =>
+            img.id === imageId
+              ? {
+                  ...img,
+                  ...(res.openai_analysis ? { openai_analysis: res.openai_analysis } : {}),
+                  ...(res.truthscan_analysis ? { truthscan_analysis: res.truthscan_analysis } : {}),
+                  ...(res.detector_disagreement
+                    ? { detector_disagreement: res.detector_disagreement }
+                    : {}),
+                  detectra_review_running: false,
+                }
+              : img
+          ),
+        };
+      });
+      load(true);
+      onUpdated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Failed to run Detectra manual review.');
+    } finally {
+      setDetectraReviewingIds((prev) => {
+        const next = { ...prev };
+        delete next[imageId];
+        return next;
+      });
+    }
+  };
+
   return (
     <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-2 sm:p-4 overflow-y-auto">
-      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-5xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
+      <div className="bg-white border border-slate-200 rounded-2xl w-full max-w-6xl max-h-[92vh] flex flex-col overflow-hidden shadow-xl">
         {/* Header */}
         <div className="px-4 sm:px-6 py-4 border-b border-slate-200 bg-slate-50 flex flex-wrap items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-3 min-w-0">
@@ -244,30 +315,32 @@ export function AdminClaimDetailModal({
               <div className="space-y-3.5">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h3 className="font-display font-semibold text-sm text-slate-900">
-                    Evidence Images & Detection Reports ({data.images.length})
+                    Evidence Images & Independent Detector Reports ({data.images.length})
                   </h3>
-                  {data.images.length > 0 && data.claim.is_demo !== 1 && (
-                    <button
-                      type="button"
-                      onClick={() => setDetectraRunAllCount((c) => c + 1)}
-                      className="tl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[38px] rounded-lg text-xs font-medium cursor-pointer"
-                    >
-                      <Cpu className="w-3.5 h-3.5 text-blue-600" />
-                      <span>Run Detectra v3 on All Images</span>
-                    </button>
+                  {hasPendingTruthScan && (
+                    <span className="inline-flex items-center gap-1.5 text-[11px] text-blue-700 font-medium">
+                      <RefreshCw className="w-3 h-3 animate-spin" />
+                      <span>Auto-refreshing live TruthScan status</span>
+                    </span>
                   )}
                 </div>
 
                 {data.images.map((img) => {
-                  const isScanning =
+                  const truthscan = (img.truthscan_analysis as TruthScanAnalysis | null) || null;
+                  const isDetectraRunning = Boolean(
+                    detectraReviewingIds[img.id] || img.detectra_review_running
+                  );
+                  const isScanningSummary =
                     reverifying ||
-                    (data.claim.status === 'AI Verification Pending' && !img.openai_analysis);
+                    truthscan?.status === 'pending' ||
+                    truthscan?.status === 'analyzing';
+
                   return (
                     <div
                       key={img.id}
-                      className="tl-surface-inset rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
+                      className="tl-surface-inset rounded-2xl p-4 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-5"
                     >
-                      <div className="md:col-span-4 space-y-2.5">
+                      <div className="lg:col-span-3 space-y-2.5">
                         <div className="relative group aspect-4/3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                           <img
                             src={authorizedUrl(`/api/images/${img.id}/file`)}
@@ -288,41 +361,68 @@ export function AdminClaimDetailModal({
                           <span className="capitalize font-medium text-slate-800">
                             {img.view_type} view
                           </span>
-                          <span className="font-mono-tabular truncate max-w-[160px]">
+                          <span className="font-mono-tabular truncate max-w-[140px]">
                             {img.original_filename}
                           </span>
                         </div>
                       </div>
 
-                      <div className="md:col-span-8 space-y-3 text-xs">
+                      <div className="lg:col-span-9 space-y-3 text-xs">
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-                          <AIAssessmentLabel
-                            assessment={img.combined_assessment}
-                            isSimulated={data.claim.is_demo === 1}
-                            pending={isScanning}
-                          />
-                          <span className="font-mono-tabular text-slate-500">
-                            {img.openai_analysis?.confidence_level
-                              ? `Confidence: ${img.openai_analysis.confidence_level}`
-                              : img.verified_at
-                              ? `Checked: ${formatDateTime(img.verified_at)}`
-                              : 'Manual Review Required'}
-                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <AIAssessmentLabel
+                              assessment={img.combined_assessment}
+                              isSimulated={data.claim.is_demo === 1}
+                              pending={isScanningSummary}
+                            />
+                            {img.verified_at && (
+                              <span className="font-mono-tabular text-[11px] text-slate-500">
+                                Checked {formatDateTime(img.verified_at)}
+                              </span>
+                            )}
+                          </div>
+
+                          {data.claim.is_demo !== 1 && (
+                            <button
+                              type="button"
+                              onClick={() => handleRunDetectraReview(img.id)}
+                              disabled={isDetectraRunning}
+                              className="tl-btn-secondary inline-flex items-center gap-1.5 px-3 py-1.5 min-h-[36px] rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
+                            >
+                              {isDetectraRunning ? (
+                                <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+                              ) : (
+                                <Cpu className="w-3.5 h-3.5 text-blue-600" />
+                              )}
+                              <span>
+                                {isDetectraRunning ? 'Running Detectra...' : 'Run Detectra Review'}
+                              </span>
+                            </button>
+                          )}
                         </div>
 
-                        <OpenAIAnalysisPanel
-                          analysis={img.openai_analysis}
-                          isDemo={data.claim.is_demo === 1}
-                          surface="card"
-                          pending={data.claim.status === 'AI Verification Pending'}
-                        />
+                        {img.detector_disagreement?.disagrees && (
+                          <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                            <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                            <span className="font-medium">
+                              {img.detector_disagreement.message ||
+                                'Detector results differ. Manual review is recommended.'}
+                            </span>
+                          </div>
+                        )}
 
-                        <DetectraAnalysisPanel
-                          imageId={img.id}
-                          mimeType={img.mime_type}
-                          isDemo={data.claim.is_demo === 1}
-                          externalTriggerCount={detectraRunAllCount}
-                        />
+                        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3.5 items-start">
+                          <AdminTruthScanCard
+                            truthscan={truthscan}
+                            isDemo={data.claim.is_demo === 1}
+                          />
+                          <OpenAIAnalysisPanel
+                            analysis={img.openai_analysis}
+                            isDemo={data.claim.is_demo === 1}
+                            surface="card"
+                            pending={isDetectraRunning}
+                          />
+                        </div>
 
                         {img.decision_rule_notes && (
                           <p className="text-slate-600 leading-relaxed">

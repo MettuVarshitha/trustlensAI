@@ -16,3 +16,4 @@ database/*.db-shm
 uploads/*
 !uploads/.gitkeep
 backups/
+.aistudio/

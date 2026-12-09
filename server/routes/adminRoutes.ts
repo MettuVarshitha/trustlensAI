@@ -13,11 +13,15 @@ import {
   checkAIHealth,
   describeDetectionEngineFromRows,
   parseOpenAIAnalysisFromRow,
-  runImageDetection,
-  serializeOpenAIAnalysis,
-  summarizeClaimAssessment,
-  type ImageDetectionPayload,
 } from '../services/aiDetectionService.ts';
+import {
+  computeDetectorDisagreement,
+  isAdminDetectraReviewActive,
+  parseTruthScanAnalysisFromRow,
+  refreshPendingTruthScanJobForAdmin,
+  reverifyClaimWithTruthScanFirst,
+  runAdminManualDetectraReview,
+} from '../services/truthscanService.ts';
 import {
   buildReportCsvContent,
   derivePaymentRefundDisplayStatus,
@@ -40,7 +44,6 @@ import {
   getAdminVerificationsSupabase,
   getSupabaseAllSettings,
   getSupabaseDemoStatus,
-  reverifyAdminClaimSupabase,
   setSupabaseSetting,
   submitAdminClaimReviewSupabase,
   updateAdminRefundSupabase,
@@ -324,7 +327,7 @@ router.get('/dashboard', async (req, res) => {
 
   const recentSubmissions = recentSubmissionsRaw.map((c) => {
     const detRows = db
-      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .prepare('SELECT smaug_explanation, univfd_explanation FROM ai_detection_results WHERE claim_id = ?')
       .all(Number(c.id)) as Array<Record<string, unknown>>;
     return {
       ...c,
@@ -539,107 +542,57 @@ router.get('/verifications', async (req, res) => {
     )
     .all(...params) as Array<Record<string, unknown>>;
 
-  const verifications = rawVerifications.map((row) => ({
-    ...row,
-    openai_analysis: parseOpenAIAnalysisFromRow(row),
-  }));
+  const verifications = rawVerifications.map((row) => {
+    const openaiAnalysis = parseOpenAIAnalysisFromRow(row);
+    const truthscanAnalysis = parseTruthScanAnalysisFromRow(row);
+    return {
+      ...row,
+      openai_analysis: openaiAnalysis,
+      truthscan_analysis: truthscanAnalysis,
+      detector_disagreement: computeDetectorDisagreement(openaiAnalysis, truthscanAnalysis),
+      detectra_review_running: isAdminDetectraReviewActive(Number(row.image_id)),
+    };
+  });
 
   res.json({ verifications });
 });
 
 router.post('/claims/:id/reverify', async (req, res) => {
   const claimId = Number(req.params.id);
-
-  if (config.dataBackend === 'supabase') {
-    try {
-      const out = await reverifyAdminClaimSupabase(claimId);
-      if (out.status !== 200) {
-        res.status(out.status).json({ error: out.error });
-        return;
-      }
-      res.json({ summary: out.summary, message: out.message });
-      return;
-    } catch (err) {
-      res.status(500).json({ error: err instanceof Error ? err.message : 'Re-verification failed.' });
+  try {
+    const out = await reverifyClaimWithTruthScanFirst(claimId);
+    if (out.status !== 200) {
+      res.status(out.status).json({ error: out.error || 'Re-verification failed.' });
       return;
     }
+    res.json({ message: out.message });
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Re-verification failed.' });
   }
+});
 
-  const claim = db.prepare('SELECT id, claim_code, customer_id, is_demo FROM claims WHERE id = ?').get(claimId) as
-    | { id: number; claim_code: string; customer_id: number; is_demo: number }
-    | undefined;
-
-  if (!claim) {
-    res.status(404).json({ error: 'Claim not found.' });
+router.post('/claims/:claimId/images/:imageId/detectra-review', async (req, res) => {
+  const claimId = Number(req.params.claimId);
+  const imageId = Number(req.params.imageId);
+  if (!Number.isFinite(claimId) || !Number.isFinite(imageId)) {
+    res.status(400).json({ error: 'Invalid claim ID or image ID.' });
     return;
   }
-
-  if (claim.is_demo === 1) {
-    res.status(400).json({
-      error: 'Demo claim verification records are sample records and cannot be re-verified.',
+  try {
+    const out = await runAdminManualDetectraReview(claimId, imageId);
+    if (out.status !== 200) {
+      res.status(out.status).json({ error: out.error || 'Detectra review failed.' });
+      return;
+    }
+    res.json({
+      message: out.message,
+      openai_analysis: out.openai_analysis,
+      truthscan_analysis: out.truthscan_analysis,
+      detector_disagreement: out.detector_disagreement,
     });
-    return;
+  } catch (err) {
+    res.status(500).json({ error: err instanceof Error ? err.message : 'Detectra review failed.' });
   }
-
-  const images = db
-    .prepare('SELECT id, file_path, mime_type FROM uploaded_images WHERE claim_id = ?')
-    .all(claimId) as Array<{ id: number; file_path: string; mime_type?: string }>;
-
-  if (images.length === 0) {
-    res.status(400).json({ error: 'No uploaded images associated with this claim.' });
-    return;
-  }
-
-  const updateStmt = db.prepare(
-    `UPDATE ai_detection_results
-     SET smaug_available = ?, smaug_prediction = ?, smaug_confidence = ?, smaug_explanation = ?,
-         univfd_available = ?, univfd_prediction = ?, univfd_confidence = ?, univfd_explanation = ?,
-         combined_assessment = ?, combined_confidence = ?, decision_rule_notes = ?,
-         model_status_message = ?, verified_at = datetime('now')
-     WHERE image_id = ?`
-  );
-
-  const outputs: ImageDetectionPayload[] = [];
-  for (const img of images) {
-    const absPath = path.resolve(config.uploadDir, path.basename(img.file_path));
-    const result = await runImageDetection(absPath, img.mime_type);
-    outputs.push(result);
-    const isDetectra = result.openai.provider === 'detectra';
-
-    updateStmt.run(
-      result.openai.available ? 1 : 0,
-      result.openai.assessment_label,
-      null,
-      serializeOpenAIAnalysis(result.openai),
-      isDetectra && result.openai.available ? 1 : 0,
-      isDetectra ? result.openai.assessment_label : null,
-      isDetectra ? result.combined.combined_confidence : null,
-      isDetectra ? result.openai.explanation : null,
-      result.combined.combined_assessment,
-      result.combined.combined_confidence,
-      result.combined.decision_rule_notes,
-      result.combined.model_status_message,
-      img.id
-    );
-  }
-
-  const summary = summarizeClaimAssessment(outputs);
-  db.prepare(
-    `UPDATE claims
-     SET overall_ai_assessment = ?, overall_confidence_score = ?, updated_at = datetime('now')
-     WHERE id = ?`
-  ).run(summary.overallAssessment, summary.overallConfidence, claimId);
-
-  const usedProvider = outputs.find((o) => o.openai.available)?.openai.provider;
-  const providerLabel =
-    usedProvider === 'detectra'
-      ? 'Detectra v3'
-      : usedProvider === 'gemini'
-      ? 'Gemini Vision'
-      : usedProvider === 'openai'
-      ? 'OpenAI Vision'
-      : 'AI Detection';
-  res.json({ summary, message: `Re-verification completed using ${providerLabel}.` });
 });
 
 router.get('/claims', async (req, res) => {
@@ -699,7 +652,7 @@ router.get('/claims', async (req, res) => {
 
   const claims = claimsRaw.map((c) => {
     const detRows = db
-      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .prepare('SELECT smaug_explanation, univfd_explanation FROM ai_detection_results WHERE claim_id = ?')
       .all(Number(c.id)) as Array<Record<string, unknown>>;
     return {
       ...c,
@@ -756,10 +709,38 @@ router.get('/claims/:id', async (req, res) => {
     )
     .all(claimId) as Array<Record<string, unknown>>;
 
-  const images = rawImages.map((row) => ({
-    ...row,
-    openai_analysis: parseOpenAIAnalysisFromRow(row),
-  }));
+  const claimRecord = claim as Record<string, unknown>;
+  const isDemoClaim = Number(claimRecord.is_demo) === 1;
+
+  const images = await Promise.all(
+    rawImages.map(async (row) => {
+      let truthscanAnalysis = parseTruthScanAnalysisFromRow(row);
+      if (!isDemoClaim) {
+        truthscanAnalysis = await refreshPendingTruthScanJobForAdmin(
+          Number(row.id),
+          claimId,
+          truthscanAnalysis
+        );
+      }
+      const openaiAnalysis = parseOpenAIAnalysisFromRow(row);
+      return {
+        ...row,
+        openai_analysis: openaiAnalysis,
+        truthscan_analysis: truthscanAnalysis,
+        detector_disagreement: computeDetectorDisagreement(openaiAnalysis, truthscanAnalysis),
+        detectra_review_running: isAdminDetectraReviewActive(Number(row.id)),
+      };
+    })
+  );
+
+  const refreshedClaim = db
+    .prepare(
+      `SELECT c.*, u.full_name as customer_name, u.email as customer_email, u.phone as customer_phone, u.address as customer_address
+       FROM claims c
+       JOIN users u ON u.id = c.customer_id
+       WHERE c.id = ?`
+    )
+    .get(claimId);
 
   const reviews = db
     .prepare(
@@ -773,7 +754,7 @@ router.get('/claims/:id', async (req, res) => {
 
   const refund = db.prepare('SELECT * FROM refunds WHERE claim_id = ?').get(claimId) || null;
 
-  res.json({ claim, images, reviews, refund });
+  res.json({ claim: refreshedClaim || claim, images, reviews, refund });
 });
 
 router.post('/claims/:id/review', async (req, res) => {
@@ -1210,7 +1191,7 @@ function buildReportRows(
   return filtered.map((r) => {
     const claimId = Number(r.claim_id);
     const detRows = db
-      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .prepare('SELECT smaug_explanation, univfd_explanation FROM ai_detection_results WHERE claim_id = ?')
       .all(claimId) as Array<Record<string, unknown>>;
     const engineLabel = describeDetectionEngineFromRows(detRows);
     const isDemoRow = Number(r.is_demo) === 1;

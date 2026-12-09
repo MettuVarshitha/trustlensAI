@@ -1,16 +1,22 @@
 import { useEffect, useState } from 'react';
-import { AlertCircle, Cpu, Eye, RefreshCw, Search } from 'lucide-react';
+import { AlertCircle, AlertTriangle, Cpu, Eye, RefreshCw, Search } from 'lucide-react';
 import { apiGet, apiPost, authorizedUrl } from '../../api/client';
-import { DetectraAnalysisPanel } from '../../components/DetectraAnalysisPanel';
 import {
   AIAssessmentLabel,
   AIModelStatusBanner,
+  AdminTruthScanCard,
   DemoDataTag,
   EmptyState,
   OpenAIAnalysisPanel,
   formatDateTime,
 } from '../../components/StatusIndicator';
-import type { AIHealthStatus, CombinedAssessment, OpenAIImageAnalysis } from '../../types';
+import type {
+  AIHealthStatus,
+  CombinedAssessment,
+  DetectorDisagreementInfo,
+  OpenAIImageAnalysis,
+  TruthScanAnalysis,
+} from '../../types';
 
 interface VerificationRow {
   id: number;
@@ -23,6 +29,9 @@ interface VerificationRow {
   original_filename: string;
   is_demo?: number;
   openai_analysis?: OpenAIImageAnalysis | null;
+  truthscan_analysis?: TruthScanAnalysis | null;
+  detector_disagreement?: DetectorDisagreementInfo | null;
+  detectra_review_running?: boolean;
   combined_assessment: CombinedAssessment;
   combined_confidence: number | null;
   decision_rule_notes: string;
@@ -41,6 +50,7 @@ export function AdminVerificationView({
   const [assessment, setAssessment] = useState('all');
   const [loading, setLoading] = useState(true);
   const [rerunningId, setRerunningId] = useState<number | null>(null);
+  const [detectraReviewingIds, setDetectraReviewingIds] = useState<Record<number, boolean>>({});
   const [error, setError] = useState('');
 
   const loadData = () => {
@@ -74,6 +84,44 @@ export function AdminVerificationView({
       setError(err instanceof Error ? err.message : 'Unable to re-verify claim.');
     } finally {
       setRerunningId(null);
+    }
+  };
+
+  const runDetectraReview = async (claimId: number, imageId: number) => {
+    if (detectraReviewingIds[imageId]) return;
+    setDetectraReviewingIds((prev) => ({ ...prev, [imageId]: true }));
+    setError('');
+    try {
+      const res = await apiPost<{
+        openai_analysis?: OpenAIImageAnalysis;
+        truthscan_analysis?: TruthScanAnalysis;
+        detector_disagreement?: DetectorDisagreementInfo;
+      }>(`/api/admin/claims/${claimId}/images/${imageId}/detectra-review`);
+
+      setRows((prev) =>
+        prev.map((row) =>
+          row.image_id === imageId
+            ? {
+                ...row,
+                ...(res.openai_analysis ? { openai_analysis: res.openai_analysis } : {}),
+                ...(res.truthscan_analysis ? { truthscan_analysis: res.truthscan_analysis } : {}),
+                ...(res.detector_disagreement
+                  ? { detector_disagreement: res.detector_disagreement }
+                  : {}),
+                detectra_review_running: false,
+              }
+            : row
+        )
+      );
+      loadData();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Unable to run Detectra manual review.');
+    } finally {
+      setDetectraReviewingIds((prev) => {
+        const next = { ...prev };
+        delete next[imageId];
+        return next;
+      });
     }
   };
 
@@ -126,12 +174,15 @@ export function AdminVerificationView({
         <EmptyState
           icon={Cpu}
           title="No verification records yet"
-          description="Every uploaded claim photo analyzed by Detectra v3 and fallback vision engines is logged here for administrator review."
+          description="Every uploaded claim photo analyzed by TruthScan (primary) and Detectra v3 (fallback / manual review) is logged here for administrator inspection."
         />
       ) : (
         <div className="space-y-4">
           {rows.map((r) => {
             const isRerunning = rerunningId === r.claim_id;
+            const isDetectraRunning = Boolean(
+              detectraReviewingIds[r.image_id] || r.detectra_review_running
+            );
             return (
               <div
                 key={r.id}
@@ -167,24 +218,45 @@ export function AdminVerificationView({
                     <AIAssessmentLabel
                       assessment={r.combined_assessment}
                       isSimulated={r.is_demo === 1}
-                      pending={isRerunning}
+                      pending={
+                        isRerunning ||
+                        r.truthscan_analysis?.status === 'pending' ||
+                        r.truthscan_analysis?.status === 'analyzing'
+                      }
                     />
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono-tabular text-slate-500 mr-1">
                         {formatDateTime(r.verified_at)}
                       </span>
                       {r.is_demo !== 1 && (
-                        <button
-                          type="button"
-                          onClick={() => rerun(r.claim_id)}
-                          disabled={isRerunning}
-                          className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw
-                            className={`w-3.5 h-3.5 text-blue-600 ${isRerunning ? 'animate-spin' : ''}`}
-                          />
-                          <span>{isRerunning ? 'Re-verifying...' : 'Re-verify'}</span>
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => runDetectraReview(r.claim_id, r.image_id)}
+                            disabled={isDetectraRunning}
+                            className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
+                          >
+                            {isDetectraRunning ? (
+                              <RefreshCw className="w-3.5 h-3.5 text-blue-600 animate-spin" />
+                            ) : (
+                              <Cpu className="w-3.5 h-3.5 text-blue-600" />
+                            )}
+                            <span>
+                              {isDetectraRunning ? 'Running Detectra...' : 'Run Detectra Review'}
+                            </span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => rerun(r.claim_id)}
+                            disabled={isRerunning}
+                            className="tl-btn-secondary inline-flex items-center gap-1.5 min-h-[38px] px-3 py-1.5 rounded-lg text-xs font-medium cursor-pointer disabled:opacity-50"
+                          >
+                            <RefreshCw
+                              className={`w-3.5 h-3.5 text-blue-600 ${isRerunning ? 'animate-spin' : ''}`}
+                            />
+                            <span>{isRerunning ? 'Re-verifying...' : 'Re-verify'}</span>
+                          </button>
+                        </>
                       )}
                       <button
                         type="button"
@@ -197,16 +269,28 @@ export function AdminVerificationView({
                     </div>
                   </div>
 
-                  <OpenAIAnalysisPanel
-                    analysis={r.openai_analysis}
-                    isDemo={r.is_demo === 1}
-                    surface="darker"
-                  />
+                  {r.detector_disagreement?.disagrees && (
+                    <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
+                      <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span className="font-medium">
+                        {r.detector_disagreement.message ||
+                          'Detector results differ. Manual review is recommended.'}
+                      </span>
+                    </div>
+                  )}
 
-                  <DetectraAnalysisPanel
-                    imageId={r.image_id}
-                    isDemo={r.is_demo === 1}
-                  />
+                  <div className="grid grid-cols-1 xl:grid-cols-2 gap-3.5 items-start">
+                    <AdminTruthScanCard
+                      truthscan={r.truthscan_analysis}
+                      isDemo={r.is_demo === 1}
+                    />
+                    <OpenAIAnalysisPanel
+                      analysis={r.openai_analysis}
+                      isDemo={r.is_demo === 1}
+                      surface="darker"
+                      pending={isDetectraRunning}
+                    />
+                  </div>
 
                   {r.decision_rule_notes && (
                     <p className="text-slate-600 leading-relaxed">

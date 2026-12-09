@@ -206,7 +206,7 @@ router.post('/login/customer', async (req, res) => {
   }
 
   if (row.role !== 'customer') {
-    res.status(401).json({
+    res.status(403).json({
       error: 'Administrator accounts must sign in through the Admin Portal tab.',
     });
     return;
@@ -280,7 +280,7 @@ router.post('/login/admin', async (req, res) => {
   }
 
   if (row.role !== 'admin') {
-    res.status(401).json({
+    res.status(403).json({
       error: 'Customer accounts are not authorized to access the Admin Dashboard.',
     });
     return;

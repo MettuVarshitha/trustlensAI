@@ -16,8 +16,10 @@ import type {
   AIHealthStatus,
   ClaimStatus,
   CombinedAssessment,
+  CustomerTruthScanAnalysis,
   OpenAIImageAnalysis,
   RefundStatus,
+  TruthScanAnalysis,
 } from '../types';
 
 export function formatCurrency(amount: number, symbol = '$'): string {
@@ -221,6 +223,174 @@ export function ConfidenceLabel({
   return <span className="text-slate-500 text-xs">Qualitative</span>;
 }
 
+export function CustomerTruthScanLabel({
+  truthscan,
+  isSimulated = false,
+  pending = false,
+}: {
+  truthscan?: CustomerTruthScanAnalysis | null;
+  isSimulated?: boolean;
+  pending?: boolean;
+}) {
+  const status = truthscan?.status;
+  if (pending || status === 'pending' || status === 'analyzing') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 whitespace-nowrap">
+        <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
+        <span>Analyzing...</span>
+      </span>
+    );
+  }
+
+  if (status === 'done' && truthscan?.final_result) {
+    const lower = truthscan.final_result.trim().toLowerCase();
+    if (lower === 'ai generated') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 whitespace-nowrap">
+          <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" />
+          <span>{truthscan.final_result}</span>
+          {isSimulated && <SimulatedTag />}
+        </span>
+      );
+    }
+    if (lower === 'real') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 whitespace-nowrap">
+          <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
+          <span>{truthscan.final_result}</span>
+          {isSimulated && <SimulatedTag />}
+        </span>
+      );
+    }
+    if (lower === 'digitally edited' || lower === 'ai edited') {
+      return (
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-medium text-amber-800 whitespace-nowrap">
+          <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
+          <span>{truthscan.final_result}</span>
+          {isSimulated && <SimulatedTag />}
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-sky-200 bg-sky-50 text-xs font-medium text-sky-700 whitespace-nowrap">
+        <ScanSearch className="w-3.5 h-3.5 shrink-0 text-sky-600" />
+        <span>{truthscan.final_result}</span>
+        {isSimulated && <SimulatedTag />}
+      </span>
+    );
+  }
+
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-xs font-medium text-slate-700 whitespace-nowrap">
+      <Cpu className="w-3.5 h-3.5 shrink-0 text-slate-500" />
+      <span>Analysis Unavailable</span>
+    </span>
+  );
+}
+
+export function CustomerTruthScanPanel({
+  truthscan,
+  isDemo = false,
+  pending = false,
+}: {
+  truthscan?: CustomerTruthScanAnalysis | null;
+  isDemo?: boolean;
+  pending?: boolean;
+}) {
+  const status = truthscan?.status;
+  const isInProgress = pending || status === 'pending' || status === 'analyzing';
+
+  if (isInProgress) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2.5 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-display font-semibold text-slate-900 flex items-center gap-2">
+            <ScanSearch className="w-4 h-4 text-blue-600" />
+            <span>TruthScan Image Analysis</span>
+          </span>
+          <span className="text-blue-700 inline-flex items-center gap-1.5 font-medium">
+            <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+            In Progress
+          </span>
+        </div>
+        <p className="text-slate-600 leading-relaxed">
+          {truthscan?.explanation || 'Image analysis is in progress.'}
+        </p>
+        <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+          <div className="h-full w-1/2 rounded-full bg-blue-600 animate-pulse" />
+        </div>
+      </div>
+    );
+  }
+
+  const isDone = status === 'done' && Boolean(truthscan?.final_result);
+  const validConfidence =
+    isDone &&
+    typeof truthscan?.final_label_confidence === 'number' &&
+    Number.isFinite(truthscan.final_label_confidence)
+      ? truthscan.final_label_confidence
+      : null;
+
+  const lower = truthscan?.final_result?.trim().toLowerCase() || '';
+  const resultColor =
+    lower === 'ai generated'
+      ? 'text-rose-700'
+      : lower === 'real'
+      ? 'text-emerald-700'
+      : lower === 'digitally edited' || lower === 'ai edited'
+      ? 'text-amber-700'
+      : 'text-slate-800';
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+        <div className="flex items-center gap-2">
+          <ScanSearch className="w-4 h-4 text-blue-600 shrink-0" />
+          <span className="font-display font-semibold text-slate-900">
+            TruthScan Image Analysis
+          </span>
+        </div>
+        {isDemo ? (
+          <SimulatedTag />
+        ) : (
+          <span className={`font-medium ${isDone ? 'text-emerald-700' : 'text-slate-600'}`}>
+            {isDone ? 'Completed' : 'Temporarily Unavailable'}
+          </span>
+        )}
+      </div>
+
+      {isDone ? (
+        <>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">TruthScan Assessment</div>
+              <div className={`text-sm font-semibold mt-0.5 ${resultColor}`}>
+                {truthscan?.final_result}
+              </div>
+            </div>
+            {validConfidence !== null && (
+              <div>
+                <div className="text-[11px] font-medium text-slate-500">Confidence</div>
+                <div className="text-sm font-mono-tabular font-semibold text-slate-900 mt-0.5">
+                  {validConfidence.toFixed(1)}%
+                </div>
+              </div>
+            )}
+          </div>
+          <p className="text-slate-700 leading-relaxed pt-2 border-t border-slate-200">
+            {truthscan?.explanation}
+          </p>
+        </>
+      ) : (
+        <p className="text-slate-600 leading-relaxed">
+          {truthscan?.explanation ||
+            'Image analysis is temporarily unavailable. Your claim submission is not affected.'}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export function RefundStatusLabel({
   status,
   claimStatus,
@@ -301,33 +471,40 @@ export function MetricCard({
 
 export function AIModelStatusBanner({ health }: { health: AIHealthStatus | null }) {
   if (!health) return null;
+  const truthscanReady = Boolean(health.truthscan?.available);
   const detectraReady = Boolean(health.detectra?.available);
   const openaiReady = Boolean(health.openai?.available);
   const geminiReady = Boolean(health.gemini?.available);
-  const isReady = detectraReady || openaiReady || geminiReady;
+  const isReady = truthscanReady || detectraReady || openaiReady || geminiReady;
 
   if (isReady) {
-    const fallbacks: string[] = [];
-    if (openaiReady) fallbacks.push(`OpenAI (${health.openai.model})`);
-    if (geminiReady) fallbacks.push(`Gemini (${health.gemini?.model})`);
+    const fallbackChain: string[] = [];
+    if (detectraReady) fallbackChain.push(`Detectra v3 (${health.detectra?.model || 'ONNX'})`);
+    if (openaiReady) fallbackChain.push(`OpenAI (${health.openai.model})`);
+    if (geminiReady) fallbackChain.push(`Gemini (${health.gemini?.model})`);
 
-    const activeTitle = detectraReady
-      ? `Detectra v3 Primary Engine Active${fallbacks.length > 0 ? ' (Vision Fallback Ready)' : ''}`
-      : openaiReady && geminiReady
-      ? 'OpenAI + Gemini Vision Fallback Active'
-      : geminiReady
-      ? 'Gemini Vision Fallback Active'
-      : 'OpenAI Vision Fallback Active';
+    const activeTitle = truthscanReady
+      ? 'TruthScan Primary AI Detector Active'
+      : detectraReady
+      ? 'Detectra v3 Fallback Active (TruthScan Not Configured)'
+      : 'Vision Fallback Active';
 
-    const activeModelText = detectraReady
-      ? `${health.detectra?.model || 'Detectra v3 (ONNX)'}${fallbacks.length > 0 ? ` · fallback: ${fallbacks.join(', ')}` : ''}`
-      : fallbacks.join(' · ') || health.model;
+    const activeModelText = truthscanReady
+      ? `Primary: TruthScan · Manual/Fallback Chain: ${
+          fallbackChain.length > 0 ? fallbackChain.join(' -> ') : 'Unavailable'
+        }`
+      : fallbackChain.join(' -> ') || health.model;
 
-    const activeMessage = detectraReady
-      ? health.detectra?.message
-      : geminiReady && !openaiReady
-      ? health.gemini?.message
-      : health.openai?.message || health.gemini?.message;
+    const activeMessage = truthscanReady
+      ? `${health.truthscan?.message || 'TruthScan analyzes new uploads asynchronously.'} ${
+          detectraReady
+            ? 'Detectra v3 runs automatically only on permanent TruthScan failure or via Admin Manual Review.'
+            : ''
+        }`
+      : health.truthscan?.message ||
+        health.detectra?.message ||
+        health.openai?.message ||
+        health.gemini?.message;
 
     return (
       <div className="tl-card rounded-xl p-4 sm:p-5 border-emerald-200 bg-emerald-50/40">
@@ -362,10 +539,279 @@ export function AIModelStatusBanner({ health }: { health: AIHealthStatus | null 
             AI Detection Unavailable — Manual Review Mode Active
           </h3>
           <p className="text-xs text-slate-600 mt-1.5 max-w-4xl leading-relaxed">
-            Detectra v3 and fallback vision providers are currently unavailable. Uploaded photos remain safely stored and routed for manual administrator review.
+            TruthScan, Detectra v3, and secondary vision providers are currently unavailable. Uploaded photos remain safely stored and routed for manual administrator review.
           </p>
         </div>
       </div>
+    </div>
+  );
+}
+
+function formatTruthScanPercent(value: number | null | undefined): string {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const pct = value <= 1 && value >= 0 ? value * 100 : value;
+  return `${pct.toFixed(1)}%`;
+}
+
+export function AdminTruthScanCard({
+  truthscan,
+  isDemo = false,
+}: {
+  truthscan?: TruthScanAnalysis | null;
+  isDemo?: boolean;
+}) {
+  if (!truthscan) {
+    return (
+      <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-2 text-xs">
+        <div className="flex items-center justify-between gap-2">
+          <span className="font-display font-semibold text-slate-900 flex items-center gap-2">
+            <ScanSearch className="w-4 h-4 text-slate-500" />
+            <span>TruthScan — Primary Detector</span>
+          </span>
+          <span className="text-slate-500 font-medium">Unavailable</span>
+        </div>
+        <p className="text-slate-600 leading-relaxed">
+          No TruthScan analysis record is stored for this image.
+        </p>
+      </div>
+    );
+  }
+
+  const statusMeta: Record<
+    TruthScanAnalysis['status'],
+    { label: string; color: string; spinning?: boolean }
+  > = {
+    pending: { label: 'Pending', color: 'text-blue-700', spinning: true },
+    analyzing: { label: 'Analyzing...', color: 'text-blue-700', spinning: true },
+    done: { label: 'Completed', color: 'text-emerald-700' },
+    failed: { label: 'Failed', color: 'text-rose-700' },
+    unavailable: { label: 'Unavailable', color: 'text-amber-700' },
+    not_configured: { label: 'Not Configured', color: 'text-amber-700' },
+  };
+  const badge = statusMeta[truthscan.status] || statusMeta.unavailable;
+
+  const lowerResult = truthscan.final_result?.trim().toLowerCase() || '';
+  const resultStyle =
+    lowerResult === 'ai generated'
+      ? 'text-rose-700'
+      : lowerResult === 'real'
+      ? 'text-emerald-700'
+      : lowerResult === 'digitally edited' || lowerResult === 'ai edited'
+      ? 'text-amber-700'
+      : 'text-slate-900';
+
+  const fallbackBadgeLabel: Record<TruthScanAnalysis['fallback_status'], string> = {
+    not_started: 'Not Triggered',
+    queued: 'Fallback Queued',
+    running: 'Fallback Running',
+    completed: 'Fallback Completed',
+    failed: 'Fallback Failed',
+  };
+
+  return (
+    <div className="bg-white border border-slate-200 rounded-xl p-4 space-y-3 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
+          <ScanSearch className="w-4 h-4 text-blue-600 shrink-0" />
+          <span className="font-display font-semibold text-slate-900">
+            TruthScan — Primary Detector
+          </span>
+          {truthscan.job_id && (
+            <>
+              <span aria-hidden="true" className="text-slate-300">
+                ·
+              </span>
+              <span className="font-mono-tabular text-[11px] text-slate-500 truncate max-w-[140px]">
+                {truthscan.job_id}
+              </span>
+            </>
+          )}
+        </div>
+        {isDemo ? (
+          <SimulatedTag />
+        ) : (
+          <span className={`inline-flex items-center gap-1.5 font-medium whitespace-nowrap ${badge.color}`}>
+            {badge.spinning && <RefreshCw className="w-3 h-3 animate-spin" />}
+            <span>{badge.label}</span>
+          </span>
+        )}
+      </div>
+
+      {(truthscan.status === 'pending' || truthscan.status === 'analyzing') && (
+        <div className="space-y-2">
+          <p className="text-slate-600 leading-relaxed">
+            TruthScan job is running asynchronously (poll attempts: {truthscan.poll_attempts}). Results update automatically once completed.
+          </p>
+          <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
+            <div className="h-full w-1/2 rounded-full bg-blue-600 animate-pulse" />
+          </div>
+        </div>
+      )}
+
+      {truthscan.status === 'done' && (
+        <>
+          <div className="grid grid-cols-2 gap-3">
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Final Label</div>
+              <div className={`text-sm font-semibold mt-0.5 ${resultStyle}`}>
+                {truthscan.final_result || '—'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Confidence</div>
+              <div className="text-sm font-mono-tabular font-semibold text-slate-900 mt-0.5">
+                {typeof truthscan.final_label_confidence === 'number' &&
+                Number.isFinite(truthscan.final_label_confidence)
+                  ? `${truthscan.final_label_confidence.toFixed(1)}%`
+                  : '—'}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Stage 1 AI Score</div>
+              <div className="font-mono-tabular text-slate-800 font-medium mt-0.5">
+                {formatTruthScanPercent(truthscan.stage1_ai_score)}
+              </div>
+            </div>
+            <div>
+              <div className="text-[11px] font-medium text-slate-500">Detection Step</div>
+              <div className="font-mono-tabular text-slate-800 font-medium mt-0.5">
+                {truthscan.detection_step !== null && truthscan.detection_step !== undefined
+                  ? `Step ${truthscan.detection_step}`
+                  : '—'}
+              </div>
+            </div>
+          </div>
+
+          {(truthscan.ocr || truthscan.synthid || truthscan.ml_model || truthscan.metadata) && (
+            <div className="pt-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+              {truthscan.synthid && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <span className="text-slate-500">SynthID: </span>
+                  <span className="font-medium text-slate-800">
+                    {truthscan.synthid[0]} ({formatTruthScanPercent(truthscan.synthid[1])})
+                  </span>
+                </div>
+              )}
+              {truthscan.ocr && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <span className="text-slate-500">OCR Signal: </span>
+                  <span className="font-medium text-slate-800">
+                    {truthscan.ocr[0]} ({formatTruthScanPercent(truthscan.ocr[1])})
+                  </span>
+                </div>
+              )}
+              {truthscan.ml_model && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <span className="text-slate-500">ML Model: </span>
+                  <span className="font-medium text-slate-800">
+                    {truthscan.ml_model[0]} ({formatTruthScanPercent(truthscan.ml_model[1])})
+                  </span>
+                </div>
+              )}
+              {(truthscan.metadata || truthscan.metadata_basic_source) && (
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                  <span className="text-slate-500">Metadata: </span>
+                  <span className="font-medium text-slate-800 break-words">
+                    {truthscan.metadata
+                      ? `${truthscan.metadata[0]} · ${truthscan.metadata[1]}`
+                      : truthscan.metadata_basic_source}
+                  </span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {truthscan.warnings && truthscan.warnings.length > 0 && (
+            <div className="pt-2 border-t border-slate-200 space-y-1">
+              <div className="text-[11px] font-medium text-slate-500">Warnings</div>
+              <div className="flex flex-wrap gap-1.5">
+                {truthscan.warnings.map((w, idx) => (
+                  <span
+                    key={idx}
+                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-800"
+                  >
+                    <AlertTriangle className="w-3 h-3 shrink-0" />
+                    <span>
+                      {w.label || w.type}
+                      {typeof w.confidence === 'number' ? ` (${formatTruthScanPercent(w.confidence)})` : ''}
+                    </span>
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {truthscan.analysis_results && (
+            <div className="pt-2.5 border-t border-slate-200 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[11px] font-medium text-slate-500">Deep Analysis Details</span>
+                {truthscan.analysis_results.agreement && (
+                  <span className="text-[11px] text-slate-600 font-medium">
+                    Agreement: {truthscan.analysis_results.agreement}
+                  </span>
+                )}
+              </div>
+              {truthscan.analysis_results.detailedReasoning && (
+                <p className="text-slate-700 leading-relaxed">
+                  {truthscan.analysis_results.detailedReasoning}
+                </p>
+              )}
+              {truthscan.analysis_results.keyIndicators &&
+                truthscan.analysis_results.keyIndicators.length > 0 && (
+                  <ul className="space-y-1 text-slate-700">
+                    {truthscan.analysis_results.keyIndicators.map((ind, i) => (
+                      <li key={i} className="flex items-start gap-1.5">
+                        <span className="font-mono-tabular text-[10px] text-blue-600 mt-0.5 font-semibold">
+                          {String(i + 1).padStart(2, '0')}.
+                        </span>
+                        <span>{ind}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              {truthscan.analysis_results.imageTags &&
+                truthscan.analysis_results.imageTags.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {truthscan.analysis_results.imageTags.map((tag, i) => (
+                      <span
+                        key={i}
+                        className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 text-[10px] text-slate-600"
+                      >
+                        {tag}
+                      </span>
+                    ))}
+                  </div>
+                )}
+            </div>
+          )}
+
+          {!truthscan.analysis_results &&
+            (truthscan.analysis_results_status === 'pending' ||
+              truthscan.analysis_results_status === 'analyzing') && (
+              <div className="text-[11px] text-blue-700 pt-1">
+                Deep analysis details are still generating...
+              </div>
+            )}
+        </>
+      )}
+
+      {(truthscan.status === 'failed' ||
+        truthscan.status === 'unavailable' ||
+        truthscan.status === 'not_configured') && (
+        <div className="space-y-2">
+          {truthscan.error_message && (
+            <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-800 leading-relaxed">
+              {truthscan.error_message}
+            </div>
+          )}
+          <div className="text-[11px] text-slate-600 flex flex-wrap items-center gap-2">
+            <span className="font-medium text-slate-700">Automatic Fallback State:</span>
+            <span className="px-1.5 py-0.5 rounded bg-slate-100 border border-slate-200 font-mono-tabular text-slate-700">
+              {fallbackBadgeLabel[truthscan.fallback_status] || truthscan.fallback_status}
+            </span>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -392,16 +838,16 @@ export function OpenAIAnalysisPanel({
         <div className={`${containerClass} rounded-xl p-4 space-y-2.5 text-xs`}>
           <div className="flex items-center justify-between gap-2">
             <span className="font-display font-semibold text-slate-900 flex items-center gap-2">
-              <ScanSearch className="w-4 h-4 text-blue-600" />
-              <span>Authenticity Inspection</span>
+              <Cpu className="w-4 h-4 text-blue-600" />
+              <span>Detectra v3 — Fallback / Manual Review</span>
             </span>
             <span className="text-blue-700 inline-flex items-center gap-1.5 font-medium">
               <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-              Analyzing image...
+              Running check...
             </span>
           </div>
           <p className="text-slate-600 leading-relaxed">
-            Automated authenticity analysis is currently running for this photograph. Observations and results will appear automatically once verification completes.
+            Detectra v3 inspection is currently running for this image. Results will update automatically upon completion.
           </p>
           <div className="h-1.5 w-full rounded-full bg-slate-200 overflow-hidden">
             <div className="h-full w-1/2 rounded-full bg-blue-600 animate-pulse" />
@@ -413,13 +859,13 @@ export function OpenAIAnalysisPanel({
       <div className={`${containerClass} rounded-xl p-4 space-y-2 text-xs`}>
         <div className="flex items-center justify-between gap-2">
           <span className="font-display font-semibold text-slate-900 flex items-center gap-2">
-            <ScanSearch className="w-4 h-4 text-slate-500" />
-            <span>Image Authenticity Analysis</span>
+            <Cpu className="w-4 h-4 text-slate-500" />
+            <span>Detectra v3 — Fallback / Manual Review</span>
           </span>
-          <span className="text-amber-700 font-medium">Unavailable</span>
+          <span className="text-slate-600 font-medium">Not Run</span>
         </div>
         <p className="text-slate-600 leading-relaxed">
-          Automated detection has not been run on this image yet. Use Re-run AI Check to inspect this photograph.
+          Automatic fallback was not needed because TruthScan handles primary verification. Click Run Detectra Review to inspect this image with Detectra v3.
         </p>
       </div>
     );
@@ -459,18 +905,24 @@ export function OpenAIAnalysisPanel({
       ? 1
       : 0;
 
-  const providerHeading =
-    analysis.provider === 'detectra'
-      ? 'Detectra v3 Authenticity Assessment'
-      : analysis.provider === 'gemini'
-      ? 'Gemini Vision Fallback Assessment'
-      : 'OpenAI Vision Fallback Assessment';
+  const hasDualVision =
+    analysis.provider === 'openai' && Boolean(analysis.provider_results?.gemini?.available);
+
+  const providerHeading = analysis.engine_name?.trim()
+    ? analysis.engine_name.trim()
+    : analysis.provider === 'detectra'
+    ? 'Detectra v3 Authenticity Assessment'
+    : hasDualVision
+    ? 'OpenAI + Gemini Vision — Fallback'
+    : analysis.provider === 'gemini'
+    ? 'Gemini Vision — Fallback'
+    : 'OpenAI Vision — Fallback';
 
   return (
     <div className={`${containerClass} rounded-xl p-4 space-y-3.5 text-xs`}>
       <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0">
-          <ScanSearch className="w-4 h-4 text-blue-600 shrink-0" />
+          <Cpu className="w-4 h-4 text-blue-600 shrink-0" />
           <span className="font-display font-semibold text-slate-900">{providerHeading}</span>
           {analysis.model && (
             <>
@@ -478,17 +930,18 @@ export function OpenAIAnalysisPanel({
               <span className="font-mono-tabular text-[11px] text-slate-500">{analysis.model}</span>
             </>
           )}
-          {analysis.fallback_from && (
-            <>
-              <span aria-hidden="true" className="text-slate-300">·</span>
-              <span
-                title={`Automatically fell back from ${analysis.fallback_from}`}
-                className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded"
-              >
-                Fallback Engine
-              </span>
-            </>
-          )}
+          {analysis.trigger_mode === 'admin_manual' ? (
+            <span className="text-[11px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
+              Manual Review
+            </span>
+          ) : analysis.fallback_from ? (
+            <span
+              title={`Automatically fell back from ${analysis.fallback_from}`}
+              className="text-[11px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded"
+            >
+              Fallback: {analysis.fallback_from}
+            </span>
+          ) : null}
         </div>
         {isDemo ? (
           <SimulatedTag />
@@ -504,6 +957,11 @@ export function OpenAIAnalysisPanel({
           <div className={`text-sm font-semibold ${assessmentStyle[analysis.assessment] || 'text-slate-900'}`}>
             {analysis.assessment_label}
           </div>
+          {analysis.reviewed_at && (
+            <div className="text-[11px] font-mono-tabular text-slate-500">
+              Checked {formatDateTime(analysis.reviewed_at)}
+            </div>
+          )}
         </div>
 
         <div className="space-y-1">

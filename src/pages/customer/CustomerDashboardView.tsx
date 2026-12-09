@@ -25,7 +25,7 @@ import {
   CustomerMonthlyActivityChart,
 } from '../../components/Charts';
 import {
-  AIAssessmentLabel,
+  CustomerTruthScanLabel,
   DemoDataTag,
   EmptyState,
   RefundStatusLabel,
@@ -728,8 +728,8 @@ export function CustomerDashboardView({
                   </div>
                   <div className="flex flex-wrap items-center gap-2">
                     <CustomerClaimStatusBadge status={claim.status} />
-                    <AIAssessmentLabel
-                      assessment={claim.overall_ai_assessment}
+                    <CustomerTruthScanLabel
+                      truthscan={claim.truthscan_summary}
                       isSimulated={claim.is_demo === 1}
                       pending={claim.status === 'AI Verification Pending'}
                     />
@@ -791,8 +791,8 @@ export function CustomerDashboardView({
                         {formatShortDate(claim.created_at)}
                       </td>
                       <td className="py-3.5 px-4">
-                        <AIAssessmentLabel
-                          assessment={claim.overall_ai_assessment}
+                        <CustomerTruthScanLabel
+                          truthscan={claim.truthscan_summary}
                           isSimulated={claim.is_demo === 1}
                           pending={claim.status === 'AI Verification Pending'}
                         />
@@ -902,8 +902,8 @@ export function CustomerDashboardView({
 
                   <div className="pt-2.5 border-t border-slate-200 flex flex-col gap-2">
                     <CustomerClaimStatusBadge status={item.status} />
-                    <AIAssessmentLabel
-                      assessment={item.overall_ai_assessment}
+                    <CustomerTruthScanLabel
+                      truthscan={item.truthscan_summary}
                       isSimulated={item.is_demo === 1}
                       pending={item.status === 'AI Verification Pending'}
                     />

@@ -22,7 +22,7 @@ import {
   handleDetectraOrtAssetRequest,
   warmupDetectraAssets,
 } from './server/services/detectraAssetService.ts';
-import { recoverStuckPendingClaimsSupabase } from './server/services/supabaseRepository.ts';
+import { recoverPendingDetectionJobs } from './server/services/truthscanService.ts';
 import { logMemoryUsage } from './server/services/memoryMonitor.ts';
 
 async function bootstrap() {
@@ -155,9 +155,9 @@ async function bootstrap() {
     console.log(`TrustLens AI server running at http://localhost:${config.port}`);
     logMemoryUsage('server:startup');
     warmupDetectraAssets();
-    if (config.dataBackend === 'supabase' && supabaseEnv.configured) {
+    if (config.dataBackend === 'sqlite' || supabaseEnv.configured) {
       setTimeout(() => {
-        void recoverStuckPendingClaimsSupabase();
+        void recoverPendingDetectionJobs();
       }, 10_000);
     }
   });

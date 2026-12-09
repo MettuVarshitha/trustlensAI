@@ -6,17 +6,17 @@ import multer from 'multer';
 import { config } from '../config.ts';
 import { db, getSetting } from '../database/db.ts';
 import { requireAuth, requireRole } from '../middleware/auth.ts';
+import { buildFormatValidatedPreVerifySummary } from '../services/aiDetectionService.ts';
 import {
-  AI_GENERATED_BLOCK_MESSAGE,
-  AI_GENERATED_BLOCK_TITLE,
-  buildPreVerifySummary,
-  describeDetectionEngineFromRows,
-  parseOpenAIAnalysisFromRow,
-  runBatchImageDetection,
-  serializeOpenAIAnalysis,
-  summarizeClaimAssessment,
-  type ImageDetectionPayload,
-} from '../services/aiDetectionService.ts';
+  createInitialPendingTruthScanRecord,
+  enqueueTruthScanForClaimImages,
+  isTruthScanConfigured,
+  parseTruthScanAnalysisFromRow,
+  serializeTruthScanDbFields,
+  summarizeCustomerOverallAssessment,
+  summarizeCustomerTruthScanClaim,
+  toCustomerTruthScanView,
+} from '../services/truthscanService.ts';
 import { isAllowedImageUpload, validateImageSignature } from '../services/fileValidation.ts';
 import {
   deleteImagesFromSupabaseStorage,
@@ -198,11 +198,14 @@ router.get('/dashboard', async (req, res) => {
 
   const recentClaims = recentClaimsRaw.map((c) => {
     const detRows = db
-      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .prepare('SELECT univfd_explanation, verified_at FROM ai_detection_results WHERE claim_id = ?')
       .all(Number(c.id)) as Array<Record<string, unknown>>;
     return {
       ...c,
-      detection_engine: describeDetectionEngineFromRows(detRows),
+      overall_ai_assessment: summarizeCustomerOverallAssessment(detRows),
+      overall_confidence_score: null,
+      truthscan_summary: summarizeCustomerTruthScanClaim(detRows),
+      detection_engine: 'TruthScan',
     };
   });
 
@@ -269,11 +272,14 @@ router.get('/claims', async (req, res) => {
 
   const claims = claimsRaw.map((c) => {
     const detRows = db
-      .prepare('SELECT smaug_explanation FROM ai_detection_results WHERE claim_id = ?')
+      .prepare('SELECT univfd_explanation, verified_at FROM ai_detection_results WHERE claim_id = ?')
       .all(Number(c.id)) as Array<Record<string, unknown>>;
     return {
       ...c,
-      detection_engine: describeDetectionEngineFromRows(detRows),
+      overall_ai_assessment: summarizeCustomerOverallAssessment(detRows),
+      overall_confidence_score: null,
+      truthscan_summary: summarizeCustomerTruthScanClaim(detRows),
+      detection_engine: 'TruthScan',
     };
   });
 
@@ -313,11 +319,9 @@ router.get('/claims/:id', async (req, res) => {
 
   const rawImages = db
     .prepare(
-      `SELECT ui.*,
-              adr.smaug_available, adr.smaug_prediction, adr.smaug_confidence, adr.smaug_explanation,
-              adr.univfd_available, adr.univfd_prediction, adr.univfd_confidence, adr.univfd_explanation,
-              adr.combined_assessment, adr.combined_confidence, adr.decision_rule_notes,
-              adr.model_status_message, adr.verified_at
+      `SELECT ui.id, ui.claim_id, ui.view_type, ui.file_path, ui.original_filename,
+              ui.mime_type, ui.file_size, ui.is_demo, ui.uploaded_at,
+              adr.univfd_explanation, adr.verified_at
        FROM uploaded_images ui
        LEFT JOIN ai_detection_results adr ON adr.image_id = ui.id
        WHERE ui.claim_id = ?
@@ -326,9 +330,26 @@ router.get('/claims/:id', async (req, res) => {
     .all(claimId) as Array<Record<string, unknown>>;
 
   const images = rawImages.map((row) => ({
-    ...row,
-    openai_analysis: parseOpenAIAnalysisFromRow(row),
+    id: Number(row.id),
+    claim_id: Number(row.claim_id),
+    view_type: String(row.view_type || 'front'),
+    file_path: String(row.file_path || ''),
+    original_filename: String(row.original_filename || ''),
+    mime_type: String(row.mime_type || 'image/jpeg'),
+    file_size: Number(row.file_size || 0),
+    is_demo: Number(row.is_demo || 0),
+    uploaded_at: String(row.uploaded_at || ''),
+    verified_at: row.verified_at ? String(row.verified_at) : null,
+    truthscan_analysis: toCustomerTruthScanView(parseTruthScanAnalysisFromRow(row)),
   }));
+
+  const sanitizedClaim = {
+    ...(claim as Record<string, unknown>),
+    overall_ai_assessment: summarizeCustomerOverallAssessment(rawImages),
+    overall_confidence_score: null,
+    truthscan_summary: summarizeCustomerTruthScanClaim(rawImages),
+    detection_engine: 'TruthScan',
+  };
 
   const reviews = db
     .prepare(
@@ -342,7 +363,7 @@ router.get('/claims/:id', async (req, res) => {
 
   const refund = db.prepare('SELECT * FROM refunds WHERE claim_id = ?').get(claimId) || null;
 
-  res.json({ claim, images, reviews, refund });
+  res.json({ claim: sanitizedClaim, images, reviews, refund });
 });
 
 router.post(
@@ -405,19 +426,7 @@ router.post(
         validatedMimeTypes.push(sig.detectedMime);
       }
 
-      const detections = await runBatchImageDetection(
-        files.map((f, idx) => ({
-          imagePath: f.path,
-          mimeTypeHint: validatedMimeTypes[idx],
-        }))
-      );
-
-      res.json(
-        buildPreVerifySummary(
-          files.map((f) => f.originalname),
-          detections
-        )
-      );
+      res.json(buildFormatValidatedPreVerifySummary(files.map((f) => f.originalname)));
     } catch (err) {
       res.status(500).json({
         error: err instanceof Error ? err.message : 'Failed to verify uploaded images.',
@@ -546,35 +555,6 @@ router.post(
         validatedMimeTypes.push(sig.detectedMime);
       }
 
-      // Server-side enforcement BEFORE claim creation: Detectra v3 (primary) + fallback
-      const detectionOutputs = await runBatchImageDetection(
-        files.map((f, idx) => ({
-          imagePath: f.path,
-          mimeTypeHint: validatedMimeTypes[idx],
-        }))
-      );
-
-      const flaggedImages = detectionOutputs
-        .map((d, idx) => ({
-          index: idx,
-          filename: files[idx]?.originalname || `image-${idx + 1}`,
-          assessment: d.combined.combined_assessment,
-          confidence: d.combined.combined_confidence,
-          engine: d.openai.engine_name || 'Detectra v3',
-        }))
-        .filter((item) => item.assessment === 'Likely AI-Generated');
-
-      if (flaggedImages.length > 0) {
-        cleanupFiles();
-        res.status(422).json({
-          code: 'AI_GENERATED_IMAGE_DETECTED',
-          title: AI_GENERATED_BLOCK_TITLE,
-          error: AI_GENERATED_BLOCK_MESSAGE,
-          flaggedImages,
-        });
-        return;
-      }
-
       if (config.dataBackend === 'supabase') {
         const work = (async (): Promise<IdempotencyEntry> => {
           const result = await createCustomerClaimSupabase({
@@ -591,7 +571,6 @@ router.post(
             files,
             validatedMimeTypes,
             viewTypes,
-            precomputedDetections: detectionOutputs,
           });
           return {
             status: 201,
@@ -619,7 +598,6 @@ router.post(
 
       const demoFlag = req.user!.is_demo ? 1 : 0;
       const claimCode = generateClaimCode(demoFlag);
-      const summary = summarizeClaimAssessment(detectionOutputs);
       const insertClaim = db
         .prepare(
           `INSERT INTO claims (
@@ -637,9 +615,9 @@ router.post(
           String(return_reason).trim(),
           String(damage_description).trim(),
           numericAmount,
-          summary.nextClaimStatus,
-          summary.overallAssessment,
-          summary.overallConfidence,
+          'AI Verification Pending',
+          'Detection Unavailable',
+          null,
           demoFlag
         );
 
@@ -658,6 +636,13 @@ router.post(
           combined_assessment, combined_confidence, decision_rule_notes, model_status_message, is_demo
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
+
+      const insertedImageIds: number[] = [];
+      const initialTsRecord = createInitialPendingTruthScanRecord();
+      const initialTsFields = serializeTruthScanDbFields(initialTsRecord);
+      const initialStatusMsg = isTruthScanConfigured()
+        ? 'TruthScan Verification Pending'
+        : 'TruthScan Not Configured';
 
       for (let i = 0; i < files.length; i++) {
         const file = files[i];
@@ -689,24 +674,23 @@ router.post(
           supabasePath
         );
         const imageId = Number(imgRes.lastInsertRowid);
-        const aiResult = detectionOutputs[i];
-        const isDetectra = aiResult.openai.provider === 'detectra';
+        insertedImageIds.push(imageId);
 
         insertDetection.run(
           imageId,
           claimId,
-          aiResult.openai.available ? 1 : 0,
-          aiResult.openai.assessment_label,
+          0,
           null,
-          serializeOpenAIAnalysis(aiResult.openai),
-          isDetectra && aiResult.openai.available ? 1 : 0,
-          isDetectra ? aiResult.openai.assessment_label : null,
-          isDetectra ? aiResult.combined.combined_confidence : null,
-          isDetectra ? aiResult.openai.explanation : null,
-          aiResult.combined.combined_assessment,
-          aiResult.combined.combined_confidence,
-          aiResult.combined.decision_rule_notes,
-          aiResult.combined.model_status_message,
+          null,
+          null,
+          initialTsFields.univfd_available ? 1 : 0,
+          initialTsFields.univfd_prediction,
+          initialTsFields.univfd_confidence,
+          initialTsFields.univfd_explanation,
+          'Detection Unavailable',
+          null,
+          '',
+          initialStatusMsg,
           demoFlag
         );
       }
@@ -715,16 +699,28 @@ router.post(
         Number(req.user!.id),
         claimId,
         `Claim ${claimCode} Submitted`,
-        `Your return claim for "${String(product_name).trim()}" was submitted. Verification status: ${summary.overallAssessment} (${summary.nextClaimStatus}).`,
+        `Your return claim for "${String(product_name).trim()}" was submitted successfully. Automated image analysis is in progress.`,
         'info',
         demoFlag
       );
 
-      const createdClaim = db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId);
+      enqueueTruthScanForClaimImages(insertedImageIds);
+
+      const createdClaimRaw = db.prepare('SELECT * FROM claims WHERE id = ?').get(claimId) as Record<
+        string,
+        unknown
+      >;
+      const createdClaim = {
+        ...createdClaimRaw,
+        overall_ai_assessment: 'Detection Unavailable',
+        overall_confidence_score: null,
+        truthscan_summary: toCustomerTruthScanView(initialTsRecord),
+        detection_engine: 'TruthScan',
+      };
       const uploadedImages = db
         .prepare('SELECT id, view_type, original_filename, mime_type, file_size FROM uploaded_images WHERE claim_id = ? ORDER BY id ASC')
         .all(claimId);
-      res.status(201).json({ claim: createdClaim, uploadedImages });
+      res.status(201).json({ claim: createdClaim, uploadedImages, aiPending: true });
     } catch (err) {
       cleanupFiles();
       const errObj = err as Error & {
@@ -834,34 +830,6 @@ router.post(
         viewTypes = [];
       }
 
-      const newDetections: ImageDetectionPayload[] = await runBatchImageDetection(
-        files.map((f, idx) => ({
-          imagePath: f.path,
-          mimeTypeHint: validatedMimeTypes[idx],
-        }))
-      );
-
-      const flaggedImages = newDetections
-        .map((d, idx) => ({
-          index: idx,
-          filename: files[idx]?.originalname || `image-${idx + 1}`,
-          assessment: d.combined.combined_assessment,
-          confidence: d.combined.combined_confidence,
-          engine: d.openai.engine_name || 'Detectra v3',
-        }))
-        .filter((item) => item.assessment === 'Likely AI-Generated');
-
-      if (flaggedImages.length > 0) {
-        cleanupFiles();
-        res.status(422).json({
-          code: 'AI_GENERATED_IMAGE_DETECTED',
-          title: AI_GENERATED_BLOCK_TITLE,
-          error: AI_GENERATED_BLOCK_MESSAGE,
-          flaggedImages,
-        });
-        return;
-      }
-
       if (config.dataBackend === 'supabase') {
         const work = (async (): Promise<IdempotencyEntry> => {
           const result = await addCustomerClaimEvidenceSupabase({
@@ -873,7 +841,6 @@ router.post(
             files,
             validatedMimeTypes,
             viewTypes,
-            precomputedDetections: newDetections,
           });
           if (!result) {
             return {
@@ -885,7 +852,7 @@ router.post(
           return {
             status: 201,
             body: {
-              message: 'Additional evidence uploaded and verified.',
+              message: 'Evidence uploaded. Image analysis is in progress.',
               ...result,
             },
             expiresAt: Date.now() + IDEMPOTENCY_TTL_MS,
@@ -935,6 +902,13 @@ router.post(
         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       );
 
+      const insertedImageIds: number[] = [];
+      const initialTsRecord = createInitialPendingTruthScanRecord();
+      const initialTsFields = serializeTruthScanDbFields(initialTsRecord);
+      const initialStatusMsg = isTruthScanConfigured()
+        ? 'TruthScan Verification Pending'
+        : 'TruthScan Not Configured';
+
       for (let i = 0; i < files.length; i++) {
         const f = files[i];
         const rawView = String(viewTypes[i] || 'damaged').toLowerCase();
@@ -965,54 +939,55 @@ router.post(
           supabasePath
         );
         const imageId = Number(imgRes.lastInsertRowid);
-        const aiResult = newDetections[i];
-        const isDetectra = aiResult.openai.provider === 'detectra';
+        insertedImageIds.push(imageId);
 
         insertDetection.run(
           imageId,
           claimId,
-          aiResult.openai.available ? 1 : 0,
-          aiResult.openai.assessment_label,
+          0,
           null,
-          serializeOpenAIAnalysis(aiResult.openai),
-          isDetectra && aiResult.openai.available ? 1 : 0,
-          isDetectra ? aiResult.openai.assessment_label : null,
-          isDetectra ? aiResult.combined.combined_confidence : null,
-          isDetectra ? aiResult.openai.explanation : null,
-          aiResult.combined.combined_assessment,
-          aiResult.combined.combined_confidence,
-          aiResult.combined.decision_rule_notes,
-          aiResult.combined.model_status_message,
+          null,
+          null,
+          initialTsFields.univfd_available ? 1 : 0,
+          initialTsFields.univfd_prediction,
+          initialTsFields.univfd_confidence,
+          initialTsFields.univfd_explanation,
+          'Detection Unavailable',
+          null,
+          '',
+          initialStatusMsg,
           demoFlag
         );
       }
 
-      const summary = summarizeClaimAssessment(newDetections);
       db.prepare(
         `UPDATE claims
-         SET status = 'Manual Review Required', overall_ai_assessment = ?, overall_confidence_score = ?, updated_at = datetime('now')
+         SET status = 'AI Verification Pending', overall_ai_assessment = 'Detection Unavailable', overall_confidence_score = NULL, updated_at = datetime('now')
          WHERE id = ?`
-      ).run(summary.overallAssessment, summary.overallConfidence, claimId);
+      ).run(claimId);
 
       if (req.query.initial !== '1') {
         createNotification(
           Number(req.user!.id),
           claimId,
           `Additional Evidence Submitted (${claim.claim_code})`,
-          `Uploaded ${files.length} additional image(s). Claim returned to manual admin review queue.`,
+          `Uploaded ${files.length} additional image(s). Automated image analysis is in progress.`,
           'info',
           demoFlag
         );
       }
+
+      enqueueTruthScanForClaimImages(insertedImageIds);
 
       const uploadedImages = db
         .prepare('SELECT id, view_type, original_filename, mime_type, file_size FROM uploaded_images WHERE claim_id = ? ORDER BY id ASC')
         .all(claimId);
 
       res.status(201).json({
-        message: 'Additional evidence uploaded and verified.',
+        message: 'Evidence uploaded. Image analysis is in progress.',
         uploadedCount: files.length,
         uploadedImages,
+        aiPending: true,
       });
     } catch (err) {
       cleanupFiles();

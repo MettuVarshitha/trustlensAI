@@ -32,6 +32,88 @@ export type CombinedAssessment =
 
 export type RefundStatus = 'Pending' | 'Processing' | 'Completed' | 'Failed';
 
+export type TruthScanJobStatus =
+  | 'pending'
+  | 'analyzing'
+  | 'done'
+  | 'failed'
+  | 'unavailable'
+  | 'not_configured';
+
+export type FallbackExecutionStatus =
+  | 'not_started'
+  | 'queued'
+  | 'running'
+  | 'completed'
+  | 'failed';
+
+export interface TruthScanWarningItem {
+  type: string;
+  label?: string;
+  confidence?: number;
+  metrics?: Record<string, unknown>;
+}
+
+export interface TruthScanDeepAnalysis {
+  agreement?: string;
+  imageTags?: string[];
+  confidence?: number;
+  keyIndicators?: string[];
+  detailedReasoning?: string;
+  visualPatterns?: string[];
+  recommendations?: string[];
+}
+
+export interface TruthScanAnalysis {
+  engine: 'truthscan';
+  schema_version: number;
+  job_id: string | null;
+  status: TruthScanJobStatus;
+  final_result: string | null;
+  final_label_confidence: number | null;
+  stage1_ai_score: number | null;
+  detection_step: number | null;
+  is_valid: boolean | null;
+  warnings: TruthScanWarningItem[];
+  metadata: [string, string] | null;
+  metadata_basic_source: string | null;
+  ocr: [string, number] | null;
+  synthid: [string, number] | null;
+  ml_model: [string, number] | null;
+  analysis_results_status: string | null;
+  analysis_results: TruthScanDeepAnalysis | null;
+  error_message: string | null;
+  poll_attempts: number;
+  upload_submitted_at: string | null;
+  last_polled_at: string | null;
+  checked_at: string | null;
+  fallback_status: FallbackExecutionStatus;
+  fallback_reason: string | null;
+  fallback_updated_at: string | null;
+}
+
+export interface CustomerTruthScanAnalysis {
+  status: TruthScanJobStatus;
+  final_result: string | null;
+  final_label_confidence: number | null;
+  explanation: string;
+  checked_at?: string | null;
+}
+
+export interface DetectorDisagreementInfo {
+  disagrees: boolean;
+  message: string | null;
+  truthscan_category: 'ai_generated' | 'edited' | 'real' | 'unknown';
+  slot1_category: 'ai_generated' | 'edited' | 'real' | 'unknown';
+}
+
+export interface TruthScanHealthStatus {
+  available: boolean;
+  configured: boolean;
+  base_url: string;
+  message: string;
+}
+
 export interface ClaimSummary {
   id: number;
   claim_code: string;
@@ -53,6 +135,7 @@ export interface ClaimSummary {
   overall_confidence_level?: 'Low' | 'Moderate' | 'High' | null;
   detection_engine?: string | null;
   ai_status?: OpenAIReadinessStatus | null;
+  truthscan_summary?: CustomerTruthScanAnalysis | null;
   image_count?: number;
   latest_remarks?: string | null;
   latest_reason?: string | null;
@@ -125,6 +208,8 @@ export interface OpenAIImageAnalysis {
   limitations: string;
   fallback_from?: string | null;
   error_message?: string | null;
+  trigger_mode?: 'truthscan_fallback' | 'admin_manual';
+  reviewed_at?: string | null;
   provider_results?: {
     detectra?: ProviderComparisonResult | null;
     openai?: ProviderComparisonResult | null;
@@ -142,10 +227,13 @@ export interface ClaimImageWithDetection {
   file_size: number;
   uploaded_at: string;
   openai_analysis?: OpenAIImageAnalysis | null;
-  combined_assessment: CombinedAssessment | null;
-  combined_confidence: number | null;
-  decision_rule_notes: string | null;
-  model_status_message: string | null;
+  truthscan_analysis?: TruthScanAnalysis | CustomerTruthScanAnalysis | null;
+  detector_disagreement?: DetectorDisagreementInfo | null;
+  detectra_review_running?: boolean;
+  combined_assessment?: CombinedAssessment | null;
+  combined_confidence?: number | null;
+  decision_rule_notes?: string | null;
+  model_status_message?: string | null;
   is_demo?: number;
   verified_at: string | null;
 }
@@ -157,7 +245,7 @@ export interface PreVerifyImageResult {
   combined_confidence: number | null;
   confidence_level: 'Low' | 'Moderate' | 'High' | null;
   engine_name: string;
-  provider: 'detectra' | 'openai' | 'gemini';
+  provider: 'truthscan' | 'detectra' | 'openai' | 'gemini';
   model: string;
   advisory_label: string;
   explanation: string;
@@ -219,8 +307,9 @@ export interface NotificationItem {
 
 export interface AIHealthStatus {
   mode: 'active' | 'not_configured';
-  provider: 'detectra' | 'openai' | 'gemini';
+  provider: 'truthscan' | 'detectra' | 'openai' | 'gemini';
   model: string;
+  truthscan?: TruthScanHealthStatus;
   detectra?: {
     available: boolean;
     status: OpenAIReadinessStatus;

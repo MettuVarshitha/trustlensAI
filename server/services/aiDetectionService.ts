@@ -56,10 +56,18 @@ export interface ForensicDetectorStatus {
   message: string;
 }
 
+export interface TruthScanHealthStatus {
+  available: boolean;
+  configured: boolean;
+  base_url: string;
+  message: string;
+}
+
 export interface AIHealthResponse {
   mode: 'active' | 'not_configured';
-  provider: VisionProviderName;
+  provider: VisionProviderName | 'truthscan';
   model: string;
+  truthscan?: TruthScanHealthStatus;
   detectra: OpenAIModelStatus;
   openai: OpenAIModelStatus;
   gemini: OpenAIModelStatus;
@@ -113,6 +121,8 @@ export interface OpenAIImageAnalysis {
   limitations: string;
   fallback_from?: string | null;
   error_message?: string | null;
+  trigger_mode?: 'truthscan_fallback' | 'admin_manual';
+  reviewed_at?: string | null;
   provider_results?: {
     detectra?: ProviderComparisonResult | null;
     openai?: ProviderComparisonResult | null;
@@ -759,7 +769,22 @@ export async function checkAIHealth(): Promise<AIHealthResponse> {
         message: 'Gemini Vision secondary fallback is not configured (GEMINI_API_KEY not set).',
       };
 
-  const activeProvider: VisionProviderName = detectraHealth.available
+  const tsKey = (process.env.TRUTHSCAN_API_KEY || config.truthscan.apiKey || '').trim();
+  const truthscanConfigured = Boolean(
+    tsKey && tsKey.length >= 10 && !PLACEHOLDER_KEY_PATTERNS.some((pattern) => pattern.test(tsKey))
+  );
+  const truthscanStatus: TruthScanHealthStatus = {
+    available: truthscanConfigured,
+    configured: truthscanConfigured,
+    base_url: config.truthscan.baseUrl,
+    message: truthscanConfigured
+      ? 'TruthScan primary AI image detector is configured and active.'
+      : 'TRUTHSCAN_API_KEY is not configured; claims will automatically fall back to Detectra v3.',
+  };
+
+  const activeProvider: VisionProviderName | 'truthscan' = truthscanConfigured
+    ? 'truthscan'
+    : detectraHealth.available
     ? 'detectra'
     : openaiReady
     ? 'openai'
@@ -767,17 +792,20 @@ export async function checkAIHealth(): Promise<AIHealthResponse> {
     ? 'gemini'
     : 'detectra';
   const activeModel =
-    activeProvider === 'detectra'
+    activeProvider === 'truthscan'
+      ? 'TruthScan Primary API'
+      : activeProvider === 'detectra'
       ? detectraHealth.model
       : activeProvider === 'gemini'
       ? geminiModel
       : openaiModel;
-  const anyReady = detectraHealth.available || openaiReady || geminiReady;
+  const anyReady = truthscanConfigured || detectraHealth.available || openaiReady || geminiReady;
 
   return {
     mode: anyReady ? 'active' : 'not_configured',
     provider: activeProvider,
     model: activeModel,
+    truthscan: truthscanStatus,
     detectra: detectraStatus,
     openai: openaiStatus,
     gemini: geminiStatus,
@@ -1734,7 +1762,7 @@ export async function runImageDetection(
   );
 }
 
-async function runImageDetectionCore(
+export async function runImageDetectionCore(
   imagePath: string,
   mimeTypeHint?: string,
   options?: DetectionOptions
@@ -2120,6 +2148,11 @@ export function parseOpenAIAnalysisFromRow(
           limitations: String(parsed.limitations || NON_FORENSIC_LIMITATION_NOTICE),
           fallback_from: parsed.fallback_from ? String(parsed.fallback_from) : null,
           error_message: parsed.error_message ? String(parsed.error_message) : null,
+          trigger_mode:
+            parsed.trigger_mode === 'truthscan_fallback' || parsed.trigger_mode === 'admin_manual'
+              ? parsed.trigger_mode
+              : undefined,
+          reviewed_at: typeof parsed.reviewed_at === 'string' ? parsed.reviewed_at : null,
           provider_results: parsed.provider_results ?? null,
         };
       }
@@ -2135,12 +2168,12 @@ export function parseOpenAIAnalysisFromRow(
     available: false,
     status: 'not_configured',
     assessment: 'unavailable',
-    assessment_label: 'Not Yet Analyzed',
+    assessment_label: 'Not Run',
     explanation:
-      'This image has not yet been analyzed with the active Detectra v3 primary engine. Click Re-verify to run analysis.',
+      'Detectra v3 has not been executed for this image. It runs automatically only if TruthScan is unavailable or fails, or when triggered manually by an administrator.',
     observations: [],
     confidence_level: null,
-    confidence_description: 'Not yet analyzed.',
+    confidence_description: 'Not executed.',
     limitations: NON_FORENSIC_LIMITATION_NOTICE,
     fallback_from: null,
     error_message: null,
@@ -2151,10 +2184,28 @@ export function describeDetectionEngineFromRows(rows: Array<Record<string, unkno
   if (!rows || rows.length === 0) return 'Not Analyzed';
   const engines = new Set<string>();
   for (const r of rows) {
+    const rawTs = typeof r.univfd_explanation === 'string' ? r.univfd_explanation.trim() : '';
+    if (rawTs.startsWith('{')) {
+      try {
+        const tsParsed = JSON.parse(rawTs) as { engine?: string; status?: string };
+        if (tsParsed?.engine === 'truthscan') {
+          if (tsParsed.status === 'done') {
+            engines.add('TruthScan');
+          } else if (tsParsed.status === 'pending' || tsParsed.status === 'analyzing') {
+            engines.add('TruthScan (Pending)');
+          }
+        }
+      } catch {
+        // ignore invalid JSON
+      }
+    }
+
     const parsed = parseOpenAIAnalysisFromRow(r);
     if (!parsed) continue;
     if (!parsed.available && parsed.assessment === 'unavailable') continue;
-    if (parsed.provider === 'detectra') {
+    if (parsed.engine_name && parsed.engine_name.trim()) {
+      engines.add(parsed.engine_name.trim());
+    } else if (parsed.provider === 'detectra') {
       engines.add('Detectra v3');
     } else if (parsed.provider === 'openai') {
       engines.add(`OpenAI Vision (${parsed.model})`);
@@ -2292,52 +2343,34 @@ export const AI_GENERATED_BLOCK_MESSAGE =
 
 export function buildPreVerifySummary(
   filenames: string[],
-  detections: ImageDetectionPayload[]
+  _detections: ImageDetectionPayload[]
 ) {
-  const results = detections.map((det, index) => {
-    const assessment = det.combined.combined_assessment;
-    const blocked = assessment === 'Likely AI-Generated';
-    const manualReview = assessment === 'Uncertain – Manual Review Required';
-    const unavailable = assessment === 'Detection Unavailable';
-    const engineName =
-      det.openai.engine_name ||
-      (det.openai.provider === 'detectra'
-        ? 'Detectra v3'
-        : det.openai.provider === 'gemini'
-        ? 'Gemini Vision'
-        : 'OpenAI Vision');
-
-    return {
-      index,
-      filename: filenames[index] || `image-${index + 1}`,
-      combined_assessment: assessment,
-      combined_confidence: det.combined.combined_confidence,
-      confidence_level: det.openai.confidence_level,
-      engine_name: engineName,
-      provider: det.openai.provider,
-      model: det.openai.model,
-      advisory_label: det.openai.assessment_label,
-      explanation: det.openai.explanation,
-      blocked,
-      manual_review_notice: manualReview,
-      unavailable,
-    };
-  });
-
-  const flagged = results.filter((r) => r.blocked);
-  const blocked = flagged.length > 0;
+  const results = filenames.map((filename, index) => ({
+    index,
+    filename: filename || `image-${index + 1}`,
+    combined_assessment: 'Detection Unavailable' as CombinedAssessmentLabel,
+    combined_confidence: null,
+    confidence_level: null,
+    engine_name: 'TruthScan',
+    provider: 'truthscan' as const,
+    model: 'truthscan-queued',
+    advisory_label: 'Ready for Verification',
+    explanation:
+      'Image format validated. Automated verification will run asynchronously via TruthScan once you submit.',
+    blocked: false,
+    manual_review_notice: false,
+    unavailable: false,
+  }));
 
   return {
-    allPassed: !blocked,
-    blocked,
-    flaggedCount: flagged.length,
-    ...(blocked
-      ? {
-          blockTitle: AI_GENERATED_BLOCK_TITLE,
-          blockMessage: AI_GENERATED_BLOCK_MESSAGE,
-        }
-      : {}),
+    allPassed: true,
+    blocked: false,
+    flaggedCount: 0,
     results,
   };
+}
+
+export function buildFormatValidatedPreVerifySummary(filenames: string[]) {
+  return buildPreVerifySummary(filenames, []);
 }
 

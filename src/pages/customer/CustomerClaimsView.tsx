@@ -2,15 +2,37 @@ import { useEffect, useState } from 'react';
 import { Eye, Filter, FolderKanban, Search } from 'lucide-react';
 import { apiGet } from '../../api/client';
 import {
-  AIAssessmentLabel,
   ClaimStatusLabel,
-  ConfidenceLabel,
+  CustomerTruthScanLabel,
   DemoDataTag,
   EmptyState,
   formatCurrency,
   formatShortDate,
 } from '../../components/StatusIndicator';
 import type { ClaimSummary } from '../../types';
+
+function renderTruthScanConfidence(claim: ClaimSummary) {
+  const ts = claim.truthscan_summary;
+  if (
+    claim.status === 'AI Verification Pending' ||
+    ts?.status === 'pending' ||
+    ts?.status === 'analyzing'
+  ) {
+    return <span className="text-blue-600 text-xs font-medium">Analyzing...</span>;
+  }
+  if (
+    ts?.status === 'done' &&
+    typeof ts.final_label_confidence === 'number' &&
+    Number.isFinite(ts.final_label_confidence)
+  ) {
+    return (
+      <span className="font-mono-tabular text-slate-800 font-semibold">
+        {ts.final_label_confidence.toFixed(1)}%
+      </span>
+    );
+  }
+  return <span className="text-slate-500 text-xs">—</span>;
+}
 
 export function CustomerClaimsView({
   onInspectClaim,
@@ -45,7 +67,12 @@ export function CustomerClaimsView({
   }, [search, status]);
 
   useEffect(() => {
-    const hasPendingAi = claims.some((c) => c.status === 'AI Verification Pending');
+    const hasPendingAi = claims.some(
+      (c) =>
+        c.status === 'AI Verification Pending' ||
+        c.truthscan_summary?.status === 'pending' ||
+        c.truthscan_summary?.status === 'analyzing'
+    );
     if (!hasPendingAi) return;
     const interval = window.setInterval(() => fetchClaims(true), 3000);
     return () => window.clearInterval(interval);
@@ -126,8 +153,8 @@ export function CustomerClaimsView({
 
                 <div className="flex flex-wrap items-center gap-2">
                   <ClaimStatusLabel status={claim.status} />
-                  <AIAssessmentLabel
-                    assessment={claim.overall_ai_assessment}
+                  <CustomerTruthScanLabel
+                    truthscan={claim.truthscan_summary}
                     isSimulated={claim.is_demo === 1}
                     pending={claim.status === 'AI Verification Pending'}
                   />
@@ -135,13 +162,7 @@ export function CustomerClaimsView({
 
                 <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200 text-xs">
                   <div className="text-slate-600 truncate">
-                    Confidence:{' '}
-                    <ConfidenceLabel
-                      score={claim.overall_confidence_score}
-                      level={claim.overall_confidence_level}
-                      assessment={claim.overall_ai_assessment}
-                      pending={claim.status === 'AI Verification Pending'}
-                    />
+                    Confidence: {renderTruthScanConfidence(claim)}
                   </div>
                   <button
                     type="button"
@@ -195,19 +216,14 @@ export function CustomerClaimsView({
                         {formatCurrency(claim.claim_amount)}
                       </td>
                       <td className="py-3.5 px-4">
-                        <AIAssessmentLabel
-                          assessment={claim.overall_ai_assessment}
+                        <CustomerTruthScanLabel
+                          truthscan={claim.truthscan_summary}
                           isSimulated={claim.is_demo === 1}
                           pending={claim.status === 'AI Verification Pending'}
                         />
                       </td>
                       <td className="py-3.5 px-4 text-right">
-                        <ConfidenceLabel
-                          score={claim.overall_confidence_score}
-                          level={claim.overall_confidence_level}
-                          assessment={claim.overall_ai_assessment}
-                          pending={claim.status === 'AI Verification Pending'}
-                        />
+                        {renderTruthScanConfidence(claim)}
                       </td>
                       <td className="py-3.5 px-4">
                         <ClaimStatusLabel status={claim.status} />

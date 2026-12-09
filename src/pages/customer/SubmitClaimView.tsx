@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
-  AlertTriangle,
   Check,
   ChevronLeft,
   ChevronRight,
@@ -9,13 +8,11 @@ import {
   FileImage,
   RefreshCw,
   ScanSearch,
-  ShieldAlert,
   ShieldCheck,
   Trash2,
   UploadCloud,
-  X,
 } from 'lucide-react';
-import { ApiRequestError, apiDelete, uploadFormWithProgress } from '../../api/client';
+import { apiDelete, uploadFormWithProgress } from '../../api/client';
 import {
   bufferSelectedFile,
   buildSafeUploadBatches,
@@ -96,10 +93,6 @@ const RETURN_REASONS = [
   'Cosmetic Defect / Scratches',
 ];
 
-const AI_BLOCK_MODAL_TITLE = 'AI-Generated Image Detected';
-const AI_BLOCK_MODAL_MESSAGE =
-  'Our image verification system detected that this image may be AI-generated. You cannot submit this product return claim using this image. Please upload an original photograph of the actual product.';
-
 function formatFileSize(bytes: number): string {
   if (bytes >= 1024 * 1024) {
     return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
@@ -125,17 +118,6 @@ export function SubmitClaimView({
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [progress, setProgress] = useState(0);
-  const [aiBlockPopup, setAiBlockPopup] = useState<{
-    open: boolean;
-    title: string;
-    message: string;
-    flaggedLabels: string[];
-  }>({
-    open: false,
-    title: AI_BLOCK_MODAL_TITLE,
-    message: AI_BLOCK_MODAL_MESSAGE,
-    flaggedLabels: [],
-  });
 
   const slotTokenRef = useRef<Record<ViewKey, number>>({
     front: 0,
@@ -156,26 +138,8 @@ export function SubmitClaimView({
   const selectedSlots = slots.filter((s) => s.file !== null);
   const selectedImagesCount = selectedSlots.length;
   const anyVerifying = selectedSlots.some((s) => s.verifyState === 'verifying');
-  const blockedSlots = selectedSlots.filter((s) => s.verification?.blocked);
-  const hasBlockedImage = blockedSlots.length > 0;
-  const hasManualReviewNotice = selectedSlots.some(
-    (s) => s.verification?.manual_review_notice || s.verification?.unavailable
-  );
 
-  const openAiBlockModal = (
-    flaggedLabels: string[],
-    customTitle?: string,
-    customMessage?: string
-  ) => {
-    setAiBlockPopup({
-      open: true,
-      title: customTitle || AI_BLOCK_MODAL_TITLE,
-      message: customMessage || AI_BLOCK_MODAL_MESSAGE,
-      flaggedLabels,
-    });
-  };
-
-  const verifySingleSlot = async (view: ViewKey, file: File, token: number, slotLabel: string) => {
+  const verifySingleSlot = async (view: ViewKey, file: File, token: number) => {
     try {
       const optimized = await optimizeImageForUpload(file);
       const fd = new FormData();
@@ -203,16 +167,12 @@ export function SubmitClaimView({
             : slot
         )
       );
-
-      if (result?.blocked || res.blocked) {
-        openAiBlockModal([`${slotLabel} (${file.name})`], res.blockTitle, res.blockMessage);
-      }
     } catch (err) {
       if (slotTokenRef.current[view] !== token) return;
       const msg =
         err instanceof Error
           ? err.message
-          : 'Pre-check unavailable; image will be checked on submission.';
+          : 'Pre-check unavailable; image will be verified on submission.';
       setSlots((prev) =>
         prev.map((slot) =>
           slot.view === view
@@ -239,7 +199,6 @@ export function SubmitClaimView({
       return;
     }
 
-    const slotMeta = slots.find((s) => s.view === view);
     const nextToken = (slotTokenRef.current[view] || 0) + 1;
     slotTokenRef.current[view] = nextToken;
 
@@ -261,7 +220,7 @@ export function SubmitClaimView({
         })
       );
 
-      void verifySingleSlot(view, safeFile, nextToken, slotMeta?.label || view);
+      void verifySingleSlot(view, safeFile, nextToken);
     } catch {
       setError(
         `Could not read "${rawFile.name}". Please ensure the file is accessible on your device and try selecting it again.`
@@ -343,13 +302,7 @@ export function SubmitClaimView({
         return false;
       }
       if (anyVerifying) {
-        setError('Please wait a moment while uploaded images finish authenticity screening.');
-        return false;
-      }
-      if (hasBlockedImage) {
-        openAiBlockModal(
-          blockedSlots.map((s) => `${s.label}${s.file ? ` (${s.file.name})` : ''}`)
-        );
+        setError('Please wait a moment while uploaded images finish format validation.');
         return false;
       }
     }
@@ -371,13 +324,7 @@ export function SubmitClaimView({
       return;
     }
     if (anyVerifying) {
-      setError('Please wait for image verification to finish before submitting.');
-      return;
-    }
-    if (hasBlockedImage) {
-      openAiBlockModal(
-        blockedSlots.map((s) => `${s.label}${s.file ? ` (${s.file.name})` : ''}`)
-      );
+      setError('Please wait for image validation to finish before submitting.');
       return;
     }
 
@@ -481,20 +428,7 @@ export function SubmitClaimView({
         }
       }
 
-      if (
-        err instanceof ApiRequestError &&
-        (err.status === 422 || err.code === 'AI_GENERATED_IMAGE_DETECTED')
-      ) {
-        const flagged = Array.isArray(err.flaggedImages)
-          ? (err.flaggedImages as Array<{ view_type?: string; original_filename?: string }>).map(
-              (f) => `${f.view_type || 'Image'}${f.original_filename ? ` (${f.original_filename})` : ''}`
-            )
-          : [];
-        openAiBlockModal(flagged, err.title, err.message);
-        setStep(3);
-      } else {
-        setError(err instanceof Error ? err.message : 'Failed to submit return claim.');
-      }
+      setError(err instanceof Error ? err.message : 'Failed to submit return claim.');
       setSubmitting(false);
     }
   };
@@ -502,7 +436,7 @@ export function SubmitClaimView({
   const steps = [
     { num: 1, title: 'Product Details', subtitle: 'Item & amount' },
     { num: 2, title: 'Return & Damage', subtitle: 'Defect context' },
-    { num: 3, title: 'Evidence Upload', subtitle: 'Authenticity check' },
+    { num: 3, title: 'Evidence Upload', subtitle: 'Product photos' },
     { num: 4, title: 'Review & Submit', subtitle: 'Final confirmation' },
   ];
 
@@ -512,31 +446,15 @@ export function SubmitClaimView({
       return (
         <span className="inline-flex items-center gap-1 text-[10px] font-medium text-blue-700 bg-blue-50 border border-blue-200 px-1.5 py-0.5 rounded">
           <RefreshCw className="w-2.5 h-2.5 animate-spin" />
-          Screening...
+          Validating...
         </span>
       );
     }
-    if (slot.verification?.blocked) {
-      return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-rose-700 bg-rose-50 border border-rose-200 px-1.5 py-0.5 rounded">
-          <ShieldAlert className="w-2.5 h-2.5" />
-          AI-Generated (Blocked)
-        </span>
-      );
-    }
-    if (slot.verification?.combined_assessment === 'Likely Genuine') {
+    if (slot.verifyState === 'verified') {
       return (
         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
           <Check className="w-2.5 h-2.5" />
-          Genuine ({slot.verification.engine_name})
-        </span>
-      );
-    }
-    if (slot.verification?.manual_review_notice) {
-      return (
-        <span className="inline-flex items-center gap-1 text-[10px] font-medium text-amber-800 bg-amber-50 border border-amber-200 px-1.5 py-0.5 rounded">
-          <AlertTriangle className="w-2.5 h-2.5" />
-          Manual Review
+          Ready · TruthScan Queued
         </span>
       );
     }
@@ -597,23 +515,6 @@ export function SubmitClaimView({
         >
           <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600" />
           <span>{error}</span>
-        </div>
-      )}
-
-      {hasBlockedImage && (
-        <div
-          role="alert"
-          className="rounded-xl bg-rose-50 border border-rose-200 p-4 flex items-start gap-3 text-xs sm:text-sm text-rose-900"
-        >
-          <ShieldAlert className="w-5 h-5 shrink-0 mt-0.5 text-rose-600" />
-          <div className="space-y-1">
-            <div className="font-semibold">{AI_BLOCK_MODAL_TITLE}</div>
-            <p className="text-xs text-rose-800 leading-relaxed">{AI_BLOCK_MODAL_MESSAGE}</p>
-            <p className="text-xs font-medium text-rose-700">
-              Flagged upload{blockedSlots.length > 1 ? 's' : ''}:{' '}
-              {blockedSlots.map((s) => s.label).join(', ')}. Replace or remove the flagged image to continue.
-            </p>
-          </div>
         </div>
       )}
 
@@ -763,7 +664,7 @@ export function SubmitClaimView({
                   Product Evidence Images
                 </h2>
                 <p className="text-xs text-slate-500 mt-1 max-w-2xl leading-relaxed">
-                  Upload original photographs of the actual product from multiple angles (JPG, PNG, WEBP up to 10 MB each). Images are automatically screened by Detectra v3 before claim submission.
+                  Upload original photographs of the actual product from multiple angles (JPG, PNG, WEBP up to 10 MB each). Images are validated now and analyzed asynchronously by TruthScan after you submit.
                 </p>
               </div>
               <div className="tl-surface-inset rounded-xl px-3.5 py-2 text-xs flex items-center gap-2 shrink-0">
@@ -778,7 +679,6 @@ export function SubmitClaimView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               {slots.map((slot) => {
                 const isDragging = dragOverView === slot.view;
-                const isBlocked = Boolean(slot.verification?.blocked);
                 return (
                   <div
                     key={slot.view}
@@ -788,8 +688,6 @@ export function SubmitClaimView({
                     className={`rounded-2xl border p-4 flex flex-col gap-3 transition-colors ${
                       isDragging
                         ? 'border-blue-500 bg-blue-50/70'
-                        : isBlocked
-                        ? 'border-rose-300 bg-rose-50/40'
                         : slot.file
                         ? 'border-slate-300 bg-white'
                         : 'border-slate-200 bg-slate-50/60 hover:border-slate-300'
@@ -827,7 +725,7 @@ export function SubmitClaimView({
                             <div className="absolute inset-0 bg-slate-900/45 flex items-center justify-center">
                               <span className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg bg-white text-slate-900 text-xs font-medium shadow-sm">
                                 <RefreshCw className="w-3.5 h-3.5 animate-spin text-blue-600" />
-                                Checking authenticity...
+                                Validating image...
                               </span>
                             </div>
                           )}
@@ -837,20 +735,6 @@ export function SubmitClaimView({
                             </div>
                           )}
                         </div>
-
-                        {isBlocked && (
-                          <div className="rounded-lg bg-rose-50 border border-rose-200 px-3 py-2 text-[11px] text-rose-800 leading-relaxed">
-                            Flagged as potentially AI-generated. Remove or replace this file with an original photograph.
-                          </div>
-                        )}
-
-                        {slot.verification && !isBlocked && slot.verification.manual_review_notice && (
-                          <div className="rounded-lg bg-amber-50 border border-amber-200 px-3 py-2 text-[11px] text-amber-800 leading-relaxed">
-                            {slot.verification.unavailable
-                              ? 'Automated screening unavailable — image will be routed for manual review.'
-                              : 'Uncertain result — image is allowed and will receive manual administrator review.'}
-                          </div>
-                        )}
 
                         <div className="flex items-center justify-between gap-2 text-xs">
                           <div className="flex items-center gap-1.5 min-w-0">
@@ -921,15 +805,6 @@ export function SubmitClaimView({
               </p>
             </div>
 
-            {hasManualReviewNotice && !hasBlockedImage && (
-              <div className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900 flex items-start gap-2.5">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                <span>
-                  One or more photos require manual administrator verification. You may still submit your claim safely.
-                </span>
-              </div>
-            )}
-
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs tl-surface-inset rounded-2xl p-5">
               <div>
                 <span className="text-slate-500 block mb-0.5">Product</span>
@@ -967,7 +842,7 @@ export function SubmitClaimView({
                 </span>
                 <span className="text-[11px] text-slate-500 inline-flex items-center gap-1.5">
                   <ShieldCheck className="w-3.5 h-3.5 text-blue-600" />
-                  <span>Screened by Detectra v3</span>
+                  <span>Analyzed by TruthScan after submission</span>
                 </span>
               </div>
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
@@ -976,9 +851,7 @@ export function SubmitClaimView({
                   .map((slot) => (
                     <div
                       key={slot.view}
-                      className={`rounded-xl overflow-hidden border bg-white ${
-                        slot.verification?.blocked ? 'border-rose-300' : 'border-slate-200'
-                      }`}
+                      className="rounded-xl overflow-hidden border bg-white border-slate-200"
                     >
                       <div className="relative aspect-square overflow-hidden bg-slate-100">
                         <img
@@ -1011,7 +884,7 @@ export function SubmitClaimView({
                     <span>
                       {progress < 100
                         ? 'Uploading evidence images securely...'
-                        : 'Finalizing claim & verification records...'}
+                        : 'Finalizing claim & queuing TruthScan analysis...'}
                     </span>
                   </span>
                   <span className="font-mono-tabular font-semibold text-blue-800">{progress}%</span>
@@ -1045,84 +918,25 @@ export function SubmitClaimView({
           {step < 4 ? (
             <button
               type="button"
-              disabled={step === 3 && (anyVerifying || hasBlockedImage || selectedImagesCount === 0)}
+              disabled={step === 3 && (anyVerifying || selectedImagesCount === 0)}
               onClick={goNext}
               className="tl-btn-primary inline-flex items-center gap-1.5 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-medium cursor-pointer disabled:opacity-50"
             >
-              <span>{step === 3 && anyVerifying ? 'Screening Images...' : 'Continue'}</span>
+              <span>{step === 3 && anyVerifying ? 'Validating Images...' : 'Continue'}</span>
               <ChevronRight className="w-4 h-4" />
             </button>
           ) : (
             <button
               type="submit"
-              disabled={submitting || anyVerifying || hasBlockedImage}
+              disabled={submitting || anyVerifying}
               className="tl-btn-primary inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 rounded-xl text-sm font-semibold cursor-pointer disabled:opacity-50"
             >
               <UploadCloud className="w-4 h-4" />
-              <span>{submitting ? 'Submitting & Verifying...' : 'Submit Return Claim'}</span>
+              <span>{submitting ? 'Submitting Claim...' : 'Submit Return Claim'}</span>
             </button>
           )}
         </div>
       </form>
-
-      {/* AI-Generated Image Detection Blocking Popup */}
-      {aiBlockPopup.open && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="ai-block-modal-title"
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4"
-        >
-          <div className="bg-white border border-rose-200 rounded-2xl max-w-md w-full p-6 shadow-xl space-y-4">
-            <div className="flex items-start justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600 shrink-0">
-                  <ShieldAlert className="w-5 h-5" />
-                </div>
-                <h3
-                  id="ai-block-modal-title"
-                  className="font-display font-bold text-base text-slate-900"
-                >
-                  {aiBlockPopup.title}
-                </h3>
-              </div>
-              <button
-                type="button"
-                onClick={() => setAiBlockPopup((p) => ({ ...p, open: false }))}
-                className="min-w-[36px] min-h-[36px] flex items-center justify-center rounded-lg text-slate-400 hover:text-slate-700 hover:bg-slate-100 cursor-pointer"
-                aria-label="Close warning"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <p className="text-sm text-slate-700 leading-relaxed">{aiBlockPopup.message}</p>
-
-            {aiBlockPopup.flaggedLabels.length > 0 && (
-              <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-800 space-y-1">
-                <div className="font-semibold text-rose-900">Flagged image(s):</div>
-                <ul className="list-disc list-inside space-y-0.5">
-                  {aiBlockPopup.flaggedLabels.map((lbl, i) => (
-                    <li key={i} className="break-all">
-                      {lbl}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-
-            <div className="pt-2 flex justify-end">
-              <button
-                type="button"
-                onClick={() => setAiBlockPopup((p) => ({ ...p, open: false }))}
-                className="tl-btn-primary min-h-[44px] px-5 py-2 rounded-xl text-sm font-semibold cursor-pointer w-full sm:w-auto"
-              >
-                Upload Original Photograph
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }
