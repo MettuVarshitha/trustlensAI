@@ -115,7 +115,7 @@ export function AdminSettingsView({
   return (
     <div className="space-y-5 sm:space-y-6 max-w-5xl">
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5 sm:gap-6">
-        <form onSubmit={saveProfile} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
+        <form onSubmit={saveProfile} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
           <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
             <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
               <UserIcon className="w-4 h-4" />
@@ -186,7 +186,7 @@ export function AdminSettingsView({
           </button>
         </form>
 
-        <form onSubmit={changePassword} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
+        <form onSubmit={changePassword} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
           <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
             <div className="w-9 h-9 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center text-slate-700 shrink-0">
               <Shield className="w-4 h-4" />
@@ -397,16 +397,16 @@ export function AdminSettingsView({
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 sm:gap-4 text-xs">
-            <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 space-y-1">
+            <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 space-y-1 min-w-0">
               <div className="font-semibold text-blue-700">Isolated Demo Dataset</div>
-              <div className="text-slate-700 font-mono-tabular">
+              <div className="text-slate-700 font-mono-tabular break-words">
                 {demoStatus.demoCounts.customers} customers · {demoStatus.demoCounts.claims} claims ·{' '}
                 {demoStatus.demoCounts.images} images · {demoStatus.demoCounts.refunds} refunds
               </div>
             </div>
-            <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 space-y-1">
+            <div className="tl-surface-inset rounded-xl p-3.5 sm:p-4 space-y-1 min-w-0">
               <div className="font-semibold text-emerald-700">Real Customer Submissions</div>
-              <div className="text-slate-700 font-mono-tabular">
+              <div className="text-slate-700 font-mono-tabular break-words">
                 {demoStatus.realCounts.customers} customers · {demoStatus.realCounts.claims} claims ·{' '}
                 {demoStatus.realCounts.images} images · {demoStatus.realCounts.refunds} refunds
               </div>

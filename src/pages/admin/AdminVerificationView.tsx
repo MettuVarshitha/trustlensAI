@@ -188,7 +188,7 @@ export function AdminVerificationView({
                 key={r.id}
                 className="tl-card rounded-2xl p-3.5 sm:p-5 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5"
               >
-                <div className="lg:col-span-3 space-y-2.5 min-w-0">
+                <div className="lg:col-span-4 xl:col-span-3 space-y-2.5 min-w-0">
                   <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                     <img
                       src={authorizedUrl(`/api/images/${r.image_id}/file`)}
@@ -213,7 +213,7 @@ export function AdminVerificationView({
                   </div>
                 </div>
 
-                <div className="lg:col-span-9 space-y-3 text-xs min-w-0">
+                <div className="lg:col-span-8 xl:col-span-9 space-y-3 text-xs min-w-0">
                   <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 sm:gap-3 pb-3 border-b border-slate-200">
                     <div className="flex flex-wrap items-center justify-between sm:justify-start gap-2">
                       <AIAssessmentLabel
@@ -277,7 +277,7 @@ export function AdminVerificationView({
                   {r.detector_disagreement?.disagrees && (
                     <div className="rounded-xl bg-amber-50 border border-amber-200 px-3.5 py-2.5 text-xs text-amber-900 flex items-center gap-2">
                       <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                      <span className="font-medium">
+                      <span className="font-medium break-words min-w-0">
                         {r.detector_disagreement.message ||
                           'Detector results differ. Manual review is recommended.'}
                       </span>
@@ -298,7 +298,7 @@ export function AdminVerificationView({
                   </div>
 
                   {r.decision_rule_notes && (
-                    <p className="text-slate-600 leading-relaxed">
+                    <p className="text-slate-600 leading-relaxed break-words">
                       <span className="text-slate-900 font-medium">Review Guidance: </span>
                       {r.decision_rule_notes}
                     </p>

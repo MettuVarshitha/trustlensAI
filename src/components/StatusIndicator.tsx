@@ -235,9 +235,9 @@ export function CustomerTruthScanLabel({
   const status = truthscan?.status;
   if (pending || status === 'pending' || status === 'analyzing') {
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-xs font-medium text-blue-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-blue-200 bg-blue-50 text-[11px] sm:text-xs font-medium text-blue-700 max-w-full">
         <RefreshCw className="w-3.5 h-3.5 shrink-0 animate-spin" />
-        <span>Analyzing...</span>
+        <span className="truncate">Analyzing...</span>
       </span>
     );
   }
@@ -246,44 +246,44 @@ export function CustomerTruthScanLabel({
     const lower = truthscan.final_result.trim().toLowerCase();
     if (lower === 'ai generated') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-xs font-medium text-rose-700 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-rose-200 bg-rose-50 text-[11px] sm:text-xs font-medium text-rose-700 max-w-full">
           <ShieldAlert className="w-3.5 h-3.5 shrink-0 text-rose-600" />
-          <span>{truthscan.final_result}</span>
+          <span className="truncate">{truthscan.final_result}</span>
           {isSimulated && <SimulatedTag />}
         </span>
       );
     }
     if (lower === 'real') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 text-xs font-medium text-emerald-700 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-emerald-200 bg-emerald-50 text-[11px] sm:text-xs font-medium text-emerald-700 max-w-full">
           <ShieldCheck className="w-3.5 h-3.5 shrink-0 text-emerald-600" />
-          <span>{truthscan.final_result}</span>
+          <span className="truncate">{truthscan.final_result}</span>
           {isSimulated && <SimulatedTag />}
         </span>
       );
     }
     if (lower === 'digitally edited' || lower === 'ai edited') {
       return (
-        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-xs font-medium text-amber-800 whitespace-nowrap">
+        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-amber-200 bg-amber-50 text-[11px] sm:text-xs font-medium text-amber-800 max-w-full">
           <AlertTriangle className="w-3.5 h-3.5 shrink-0 text-amber-600" />
-          <span>{truthscan.final_result}</span>
+          <span className="truncate">{truthscan.final_result}</span>
           {isSimulated && <SimulatedTag />}
         </span>
       );
     }
     return (
-      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-sky-200 bg-sky-50 text-xs font-medium text-sky-700 whitespace-nowrap">
+      <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-sky-200 bg-sky-50 text-[11px] sm:text-xs font-medium text-sky-700 max-w-full">
         <ScanSearch className="w-3.5 h-3.5 shrink-0 text-sky-600" />
-        <span>{truthscan.final_result}</span>
+        <span className="truncate">{truthscan.final_result}</span>
         {isSimulated && <SimulatedTag />}
       </span>
     );
   }
 
   return (
-    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-xs font-medium text-slate-700 whitespace-nowrap">
+    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-[11px] sm:text-xs font-medium text-slate-700 max-w-full">
       <Cpu className="w-3.5 h-3.5 shrink-0 text-slate-500" />
-      <span>Analysis Unavailable</span>
+      <span className="truncate">Analysis Unavailable</span>
     </span>
   );
 }
@@ -410,10 +410,11 @@ export function RefundStatusLabel({
   const { color, Icon } = map[status] || map.Pending;
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-xs font-medium whitespace-nowrap ${color}`}
+      title={label}
+      className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md border text-[11px] sm:text-xs font-medium max-w-full ${color}`}
     >
       <Icon className="w-3.5 h-3.5 shrink-0" />
-      <span>{label}</span>
+      <span className="truncate">{label}</span>
     </span>
   );
 }
@@ -442,7 +443,7 @@ export function MetricCard({
   };
 
   return (
-    <div className="tl-card tl-card-interactive rounded-2xl p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-4 min-w-0">
+    <div className="tl-card tl-card-interactive rounded-2xl p-3.5 sm:p-4 2xl:p-5 flex flex-col justify-between gap-2.5 sm:gap-3.5 min-w-0">
       <div className="flex items-center justify-between gap-2 sm:gap-3">
         <span className="text-[11px] sm:text-xs font-medium text-slate-500 truncate">{label}</span>
         <div
@@ -515,7 +516,7 @@ export function AIModelStatusBanner({ health }: { health: AIHealthStatus | null 
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1">
               <h3 className="font-display text-sm font-semibold text-slate-900">{activeTitle}</h3>
-              <span className="text-xs font-mono-tabular text-emerald-700 font-medium break-all">
+              <span className="text-xs font-mono-tabular text-emerald-700 font-medium break-words">
                 {activeModelText}
               </span>
             </div>
@@ -651,13 +652,13 @@ export function AdminTruthScanCard({
       {truthscan.status === 'done' && (
         <>
           <div className="grid grid-cols-2 gap-3">
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500">Final Label</div>
-              <div className={`text-sm font-semibold mt-0.5 ${resultStyle}`}>
+              <div className={`text-sm font-semibold mt-0.5 break-words ${resultStyle}`}>
                 {truthscan.final_result || '—'}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500">Confidence</div>
               <div className="text-sm font-mono-tabular font-semibold text-slate-900 mt-0.5">
                 {typeof truthscan.final_label_confidence === 'number' &&
@@ -666,13 +667,13 @@ export function AdminTruthScanCard({
                   : '—'}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500">Stage 1 AI Score</div>
               <div className="font-mono-tabular text-slate-800 font-medium mt-0.5">
                 {formatTruthScanPercent(truthscan.stage1_ai_score)}
               </div>
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="text-[11px] font-medium text-slate-500">Detection Step</div>
               <div className="font-mono-tabular text-slate-800 font-medium mt-0.5">
                 {truthscan.detection_step !== null && truthscan.detection_step !== undefined
@@ -685,7 +686,7 @@ export function AdminTruthScanCard({
           {(truthscan.ocr || truthscan.synthid || truthscan.ml_model || truthscan.metadata) && (
             <div className="pt-2.5 border-t border-slate-200 grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
               {truthscan.synthid && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 min-w-0 break-words">
                   <span className="text-slate-500">SynthID: </span>
                   <span className="font-medium text-slate-800">
                     {truthscan.synthid[0]} ({formatTruthScanPercent(truthscan.synthid[1])})
@@ -693,7 +694,7 @@ export function AdminTruthScanCard({
                 </div>
               )}
               {truthscan.ocr && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 min-w-0 break-words">
                   <span className="text-slate-500">OCR Signal: </span>
                   <span className="font-medium text-slate-800">
                     {truthscan.ocr[0]} ({formatTruthScanPercent(truthscan.ocr[1])})
@@ -701,7 +702,7 @@ export function AdminTruthScanCard({
                 </div>
               )}
               {truthscan.ml_model && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 min-w-0 break-words">
                   <span className="text-slate-500">ML Model: </span>
                   <span className="font-medium text-slate-800">
                     {truthscan.ml_model[0]} ({formatTruthScanPercent(truthscan.ml_model[1])})
@@ -709,7 +710,7 @@ export function AdminTruthScanCard({
                 </div>
               )}
               {(truthscan.metadata || truthscan.metadata_basic_source) && (
-                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5">
+                <div className="rounded-lg bg-slate-50 border border-slate-200 px-2.5 py-1.5 min-w-0 break-words">
                   <span className="text-slate-500">Metadata: </span>
                   <span className="font-medium text-slate-800 break-words">
                     {truthscan.metadata
@@ -798,9 +799,9 @@ export function AdminTruthScanCard({
       {(truthscan.status === 'failed' ||
         truthscan.status === 'unavailable' ||
         truthscan.status === 'not_configured') && (
-        <div className="space-y-2">
+        <div className="space-y-2 min-w-0">
           {truthscan.error_message && (
-            <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-800 leading-relaxed">
+            <div className="rounded-lg bg-rose-50 border border-rose-200 p-2.5 text-[11px] text-rose-800 leading-relaxed break-words">
               {truthscan.error_message}
             </div>
           )}
@@ -952,9 +953,9 @@ export function OpenAIAnalysisPanel({
 
       {/* Detection Assessment & Confidence */}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
           <div className="text-[11px] font-medium text-slate-500">Detection Assessment</div>
-          <div className={`text-sm font-semibold ${assessmentStyle[analysis.assessment] || 'text-slate-900'}`}>
+          <div className={`text-sm font-semibold break-words ${assessmentStyle[analysis.assessment] || 'text-slate-900'}`}>
             {analysis.assessment_label}
           </div>
           {analysis.reviewed_at && (
@@ -964,7 +965,7 @@ export function OpenAIAnalysisPanel({
           )}
         </div>
 
-        <div className="space-y-1">
+        <div className="space-y-1 min-w-0">
           <div className="flex items-center justify-between gap-2">
             <span className="text-[11px] font-medium text-slate-500">
               {analysis.detectra_score !== null && analysis.detectra_score !== undefined
@@ -990,7 +991,7 @@ export function OpenAIAnalysisPanel({
               </div>
             )}
           </div>
-          <div className="text-slate-700 leading-relaxed">
+          <div className="text-slate-700 leading-relaxed break-words">
             {analysis.detectra_score !== null && analysis.detectra_score !== undefined ? (
               <span className="font-mono-tabular font-semibold text-slate-900 mr-1.5">
                 {(analysis.detectra_score * 100).toFixed(1)}% ·
@@ -1006,22 +1007,22 @@ export function OpenAIAnalysisPanel({
       </div>
 
       {/* Explanation */}
-      <div className="pt-2.5 border-t border-slate-200 space-y-1">
+      <div className="pt-2.5 border-t border-slate-200 space-y-1 min-w-0">
         <div className="text-[11px] font-medium text-slate-500">Analysis Summary</div>
-        <p className="text-slate-700 leading-relaxed">{analysis.explanation}</p>
+        <p className="text-slate-700 leading-relaxed break-words">{analysis.explanation}</p>
       </div>
 
       {/* Visible Image Observations */}
       {analysis.observations && analysis.observations.length > 0 && (
-        <div className="space-y-1.5">
+        <div className="space-y-1.5 min-w-0">
           <div className="text-[11px] font-medium text-slate-500">Observed Signals</div>
           <ul className="space-y-1.5 text-slate-700 leading-relaxed">
             {analysis.observations.map((obs, idx) => (
-              <li key={idx} className="flex items-start gap-2">
+              <li key={idx} className="flex items-start gap-2 min-w-0">
                 <span className="font-mono-tabular text-[10px] text-blue-600 mt-0.5 shrink-0 font-semibold">
                   {String(idx + 1).padStart(2, '0')}.
                 </span>
-                <span>{obs}</span>
+                <span className="break-words min-w-0">{obs}</span>
               </li>
             ))}
           </ul>
@@ -1030,7 +1031,7 @@ export function OpenAIAnalysisPanel({
 
       {/* Explicit diagnostic detail when API failed or is unconfigured */}
       {analysis.status !== 'ready' && analysis.error_message && (
-        <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-[11px] text-rose-800 leading-relaxed">
+        <div className="rounded-lg bg-rose-50 border border-rose-200 p-3 text-[11px] text-rose-800 leading-relaxed break-words">
           <span className="font-semibold text-rose-900">Diagnostic Detail: </span>
           <span>{analysis.error_message}</span>
         </div>
@@ -1039,7 +1040,7 @@ export function OpenAIAnalysisPanel({
       {/* Limitations Notice */}
       <div className="rounded-lg bg-amber-50 border border-amber-200 p-3 flex items-start gap-2 text-[11px] text-amber-900 leading-relaxed">
         <Info className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
-        <div>
+        <div className="min-w-0 break-words">
           <span className="font-semibold text-amber-950">Important Limitations: </span>
           <span>{analysis.limitations}</span>
         </div>

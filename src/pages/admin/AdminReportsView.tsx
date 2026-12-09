@@ -92,7 +92,7 @@ export function AdminReportsView() {
   return (
     <div className="space-y-4 sm:space-y-5">
       <div className="tl-card rounded-2xl p-3.5 sm:p-5 space-y-4">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-3.5">
+        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 sm:gap-3.5">
           <div>
             <label className="flex items-center gap-1.5 text-xs font-medium text-slate-700 mb-1.5">
               <Calendar className="w-3.5 h-3.5 text-blue-600" />
@@ -212,8 +212,8 @@ export function AdminReportsView() {
         />
       ) : (
         <>
-          {/* Mobile card list */}
-          <div className="grid grid-cols-1 gap-3 md:hidden">
+          {/* Mobile & Tablet card list */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:hidden">
             {rows.map((r) => (
               <div key={r.claim_code} className="tl-card rounded-2xl p-3.5 space-y-2.5 text-xs min-w-0">
                 <div className="flex items-start justify-between gap-2">
@@ -283,7 +283,7 @@ export function AdminReportsView() {
           </div>
 
           {/* Desktop table */}
-          <div className="hidden md:block tl-card rounded-2xl overflow-hidden">
+          <div className="hidden xl:block tl-card rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>

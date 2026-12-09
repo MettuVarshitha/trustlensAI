@@ -58,7 +58,7 @@ export function AdminRefundsView({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <div className="tl-card rounded-2xl p-3.5 sm:p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3.5 sm:gap-4">
+      <div className="tl-card rounded-2xl p-3.5 sm:p-5 flex flex-col xl:flex-row xl:items-center justify-between gap-3.5 sm:gap-4">
         <div className="flex items-start gap-2.5 text-xs text-slate-600 max-w-xl">
           <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center text-amber-700 shrink-0">
             <ShieldAlert className="w-4 h-4" />
@@ -110,8 +110,8 @@ export function AdminRefundsView({
         />
       ) : (
         <>
-          {/* Mobile card list */}
-          <div className="grid grid-cols-1 gap-3 md:hidden">
+          {/* Mobile & Tablet card list */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:hidden">
             {refunds.map((r) => {
               const isRejected = r.claim_status === 'Rejected';
               const isCompleted = r.refund_status === 'Completed';
@@ -188,7 +188,7 @@ export function AdminRefundsView({
           </div>
 
           {/* Desktop table */}
-          <div className="hidden md:block tl-card rounded-2xl overflow-hidden">
+          <div className="hidden xl:block tl-card rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>

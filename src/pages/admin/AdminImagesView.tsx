@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { ExternalLink, Image as ImageIcon, Maximize2, Search, X } from 'lucide-react';
 import { apiGet, authorizedUrl } from '../../api/client';
+import { ModalPortal } from '../../components/ModalPortal';
 import {
   AIAssessmentLabel,
   DemoDataTag,
@@ -68,7 +69,7 @@ export function AdminImagesView({
 
   return (
     <div className="space-y-4 sm:space-y-5">
-      <div className="tl-card rounded-2xl p-3.5 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <div className="tl-card rounded-2xl p-3.5 sm:p-4 flex flex-col xl:flex-row xl:items-center justify-between gap-3">
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3 flex-1">
           <div className="relative">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
@@ -185,63 +186,67 @@ export function AdminImagesView({
       )}
 
       {activeImage && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4"
-          onClick={() => setActiveImage(null)}
-        >
+        <ModalPortal>
           <div
-            className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl max-w-4xl w-full h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-0 sm:p-4 lg:p-6"
+            onClick={() => setActiveImage(null)}
           >
-            <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2 font-display font-semibold text-sm text-slate-900 flex-wrap">
-                  <span className="truncate">
-                    {activeImage.claim_code} · {activeImage.product_name} ({activeImage.view_type} view)
-                  </span>
-                  {activeImage.is_demo === 1 && <DemoDataTag />}
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl max-w-4xl w-full h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-center gap-2 font-display font-semibold text-sm text-slate-900 flex-wrap">
+                    <span className="truncate max-w-full">
+                      {activeImage.claim_code} · {activeImage.product_name} ({activeImage.view_type} view)
+                    </span>
+                    {activeImage.is_demo === 1 && <DemoDataTag />}
+                  </div>
+                  <div className="text-xs text-slate-500 mt-0.5 truncate">
+                    Uploaded by {activeImage.customer_name} · {activeImage.original_filename} ·{' '}
+                    <span className="font-mono-tabular">{(activeImage.file_size / 1024).toFixed(1)} KB</span>
+                  </div>
                 </div>
-                <div className="text-xs text-slate-500 mt-0.5 truncate">
-                  Uploaded by {activeImage.customer_name} · {activeImage.original_filename} ·{' '}
-                  <span className="font-mono-tabular">{(activeImage.file_size / 1024).toFixed(1)} KB</span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setActiveImage(null)}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer shrink-0"
+                  aria-label="Close image inspector"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveImage(null)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer shrink-0"
-                aria-label="Close image inspector"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <div className="flex-1 min-h-0 bg-slate-100 flex items-center justify-center p-3 sm:p-4 overflow-auto overscroll-contain">
-              <img
-                src={authorizedUrl(`/api/images/${activeImage.id}/file`)}
-                alt={activeImage.original_filename}
-                referrerPolicy="no-referrer"
-                className="max-h-full sm:max-h-[65vh] max-w-full object-contain rounded-lg"
-              />
-            </div>
-            <div className="px-3.5 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 tl-pb-safe">
-              <AIAssessmentLabel
-                assessment={activeImage.combined_assessment}
-                isSimulated={activeImage.is_demo === 1}
-              />
-              <button
-                type="button"
-                onClick={() => {
-                  const cid = activeImage.claim_id;
-                  setActiveImage(null);
-                  onInspectClaim(cid);
-                }}
-                className="tl-btn-primary min-h-[44px] px-4 py-2 rounded-xl font-medium cursor-pointer w-full sm:w-auto"
-              >
-                Inspect Full Claim & Verification Report
-              </button>
+              <div className="flex-1 min-h-0 bg-slate-100 flex items-center justify-center p-3 sm:p-4 overflow-auto overscroll-contain">
+                <img
+                  src={authorizedUrl(`/api/images/${activeImage.id}/file`)}
+                  alt={activeImage.original_filename}
+                  referrerPolicy="no-referrer"
+                  className="max-h-full sm:max-h-[65dvh] max-w-full object-contain rounded-lg"
+                />
+              </div>
+              <div className="px-3.5 sm:px-6 py-3.5 border-t border-slate-200 bg-white flex flex-wrap items-center justify-between gap-3 text-xs shrink-0 tl-pb-safe">
+                <AIAssessmentLabel
+                  assessment={activeImage.combined_assessment}
+                  isSimulated={activeImage.is_demo === 1}
+                />
+                <button
+                  type="button"
+                  onClick={() => {
+                    const cid = activeImage.claim_id;
+                    setActiveImage(null);
+                    onInspectClaim(cid);
+                  }}
+                  className="tl-btn-primary min-h-[44px] px-4 py-2 rounded-xl font-medium cursor-pointer w-full sm:w-auto"
+                >
+                  Inspect Full Claim & Verification Report
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

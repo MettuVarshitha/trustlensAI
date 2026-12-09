@@ -129,8 +129,8 @@ export function CustomerClaimsView({
         />
       ) : (
         <>
-          {/* Mobile stacked cards */}
-          <div className="grid grid-cols-1 gap-3 md:hidden">
+          {/* Mobile & Tablet stacked cards */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:hidden">
             {claims.map((claim) => (
               <div key={claim.id} className="tl-card rounded-2xl p-3.5 space-y-3 min-w-0">
                 <div className="flex items-start justify-between gap-2">
@@ -178,7 +178,7 @@ export function CustomerClaimsView({
           </div>
 
           {/* Desktop table */}
-          <div className="hidden md:block tl-card rounded-2xl overflow-hidden">
+          <div className="hidden xl:block tl-card rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>

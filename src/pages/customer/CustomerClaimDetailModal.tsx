@@ -10,6 +10,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiGet, authorizedUrl, uploadFormWithProgress } from '../../api/client';
+import { ModalPortal } from '../../components/ModalPortal';
 import {
   MAX_IMAGES_PER_CLAIM,
   bufferSelectedFile,
@@ -197,16 +198,17 @@ export function CustomerClaimDetailModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-stretch sm:items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-    >
+    <ModalPortal>
       <div
-        role="dialog"
-        aria-modal="true"
-        className="bg-white sm:border sm:border-slate-200 rounded-none sm:rounded-2xl w-full sm:max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-stretch sm:items-center justify-center p-0 sm:p-4 lg:p-6"
+        onClick={onClose}
       >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="bg-white sm:border sm:border-slate-200 rounded-none sm:rounded-2xl w-full sm:max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Modal Header */}
         <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -258,12 +260,12 @@ export function CustomerClaimDetailModal({
               )}
 
               {/* Summary strip */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tl-surface-inset rounded-2xl p-3.5 sm:p-4 text-xs">
-                <div>
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tl-surface-inset rounded-2xl p-3.5 sm:p-4 text-xs">
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Claim Status</span>
                   <ClaimStatusLabel status={data.claim.status} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">TruthScan Image Analysis</span>
                   <CustomerTruthScanLabel
                     truthscan={data.claim.truthscan_summary}
@@ -271,13 +273,13 @@ export function CustomerClaimDetailModal({
                     pending={data.claim.status === 'AI Verification Pending'}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Requested Amount</span>
                   <span className="font-mono-tabular text-sm font-semibold text-slate-900">
                     {formatCurrency(data.claim.claim_amount)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Payment / Refund Status</span>
                   {data.refund ? (
                     <RefundStatusLabel
@@ -285,8 +287,8 @@ export function CustomerClaimDetailModal({
                       claimStatus={data.claim.status}
                     />
                   ) : data.claim.status === 'Rejected' ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-700 font-medium">
-                      Not Issued (Claim Rejected)
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-slate-200 bg-slate-100 text-slate-700 font-medium max-w-full">
+                      <span className="truncate">Not Issued (Claim Rejected)</span>
                     </span>
                   ) : (
                     <span className="text-slate-500">Not initiated</span>
@@ -384,7 +386,7 @@ export function CustomerClaimDetailModal({
                       key={img.id}
                       className="tl-surface-inset rounded-2xl p-4 sm:p-5 grid grid-cols-1 md:grid-cols-12 gap-5"
                     >
-                      <div className="md:col-span-4 space-y-2.5">
+                      <div className="md:col-span-4 space-y-2.5 min-w-0">
                         <div className="relative aspect-4/3 rounded-xl overflow-hidden border border-slate-200 bg-slate-100">
                           <img
                             src={authorizedUrl(`/api/images/${img.id}/file`)}
@@ -393,13 +395,13 @@ export function CustomerClaimDetailModal({
                             className="w-full h-full object-cover"
                           />
                         </div>
-                        <div className="flex items-center justify-between text-[11px] text-slate-500">
-                          <span className="capitalize font-medium text-slate-800">{img.view_type} view</span>
-                          <span className="font-mono-tabular">{(img.file_size / 1024).toFixed(0)} KB</span>
+                        <div className="flex items-center justify-between gap-2 text-[11px] text-slate-500">
+                          <span className="capitalize font-medium text-slate-800 truncate">{img.view_type} view</span>
+                          <span className="font-mono-tabular shrink-0">{(img.file_size / 1024).toFixed(0)} KB</span>
                         </div>
                       </div>
 
-                      <div className="md:col-span-8 space-y-3 text-xs">
+                      <div className="md:col-span-8 space-y-3 text-xs min-w-0">
                         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
                           <CustomerTruthScanLabel
                             truthscan={ts}
@@ -470,5 +472,6 @@ export function CustomerClaimDetailModal({
         </div>
       </div>
     </div>
+    </ModalPortal>
   );
 }

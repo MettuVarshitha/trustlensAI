@@ -49,9 +49,12 @@ export function CustomerRefundsView() {
   if (loading) {
     return (
       <div className="space-y-5">
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 sm:gap-4">
           {Array.from({ length: 3 }).map((_, idx) => (
-            <div key={idx} className="h-24 rounded-xl tl-card animate-pulse" />
+            <div
+              key={idx}
+              className={`h-24 rounded-xl tl-card animate-pulse ${idx === 0 ? 'col-span-2 sm:col-span-1' : ''}`}
+            />
           ))}
         </div>
         <div className="h-56 rounded-2xl tl-card animate-pulse" />
@@ -91,7 +94,7 @@ export function CustomerRefundsView() {
         <div className="tl-card rounded-xl p-3.5 sm:p-5 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
           <div className="min-w-0">
             <div className="text-[11px] sm:text-xs text-slate-500 truncate">Completed</div>
-            <div className="font-mono-tabular text-lg sm:text-xl font-bold text-emerald-700 mt-1 truncate">
+            <div className="font-mono-tabular text-base sm:text-xl font-bold text-emerald-700 mt-1 truncate">
               {formatCurrency(totals.completedAmount)}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular truncate">
@@ -106,7 +109,7 @@ export function CustomerRefundsView() {
         <div className="tl-card rounded-xl p-3.5 sm:p-5 flex items-center justify-between gap-2 sm:gap-3 min-w-0">
           <div className="min-w-0">
             <div className="text-[11px] sm:text-xs text-slate-500 truncate">In Progress</div>
-            <div className="font-mono-tabular text-lg sm:text-xl font-bold text-amber-700 mt-1 truncate">
+            <div className="font-mono-tabular text-base sm:text-xl font-bold text-amber-700 mt-1 truncate">
               {formatCurrency(totals.pendingAmount)}
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5 font-mono-tabular truncate">
@@ -119,8 +122,8 @@ export function CustomerRefundsView() {
         </div>
       </div>
 
-      {/* Mobile card list */}
-      <div className="grid grid-cols-1 gap-3 md:hidden">
+      {/* Mobile & Tablet card list */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:hidden">
         {refunds.map((ref) => (
           <div key={ref.id} className="tl-card rounded-2xl p-3.5 space-y-2.5 text-xs min-w-0">
             <div className="flex items-start justify-between gap-2">
@@ -156,7 +159,7 @@ export function CustomerRefundsView() {
       </div>
 
       {/* Desktop table */}
-      <div className="hidden md:block tl-card rounded-2xl overflow-hidden">
+      <div className="hidden xl:block tl-card rounded-2xl overflow-hidden">
         <div className="px-5 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-display font-semibold text-sm text-slate-900">

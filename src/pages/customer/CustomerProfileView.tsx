@@ -78,7 +78,7 @@ export function CustomerProfileView({
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 sm:gap-6 max-w-5xl">
-      <form onSubmit={saveProfile} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4">
+      <form onSubmit={saveProfile} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4 min-w-0">
         <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
           <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-blue-600 shrink-0">
             <UserIcon className="w-4 h-4" />
@@ -170,7 +170,7 @@ export function CustomerProfileView({
         </button>
       </form>
 
-      <form onSubmit={changePassword} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4 h-fit">
+      <form onSubmit={changePassword} className="tl-card rounded-2xl p-4 sm:p-6 space-y-4 h-fit min-w-0">
         <div className="flex items-center gap-3 pb-3 border-b border-slate-200">
           <div className="w-9 h-9 rounded-xl bg-sky-50 border border-sky-200 flex items-center justify-center text-sky-600 shrink-0">
             <Shield className="w-4 h-4" />

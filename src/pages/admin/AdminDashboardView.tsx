@@ -81,7 +81,7 @@ export function AdminDashboardView({
     return (
       <div className="space-y-4 sm:space-y-6">
         <div className="h-20 rounded-2xl tl-card animate-pulse" />
-        <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
           {Array.from({ length: 6 }).map((_, i) => (
             <div key={i} className="h-28 rounded-xl tl-card animate-pulse" />
           ))}
@@ -100,7 +100,7 @@ export function AdminDashboardView({
       <AIModelStatusBanner health={aiHealth} />
 
       {/* 6 KPI Stat Cards */}
-      <div className="grid grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 sm:gap-4">
         <MetricCard
           label="Total Members"
           value={stats.totalMembers}
@@ -196,7 +196,7 @@ export function AdminDashboardView({
 
       {/* Recent Submissions Table & Mobile Cards */}
       <div className="tl-card rounded-2xl overflow-hidden">
-        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+        <div className="px-4 sm:px-5 py-4 border-b border-slate-200 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
           <div>
             <h2 className="font-display font-semibold text-sm text-slate-900">
               Recent Submissions
@@ -257,35 +257,40 @@ export function AdminDashboardView({
           </div>
         ) : (
           <>
-            {/* Mobile card list */}
-            <div className="divide-y divide-slate-200 md:hidden">
+            {/* Mobile & Tablet card list */}
+            <div className="divide-y divide-slate-200 md:divide-y-0 md:grid md:grid-cols-2 md:gap-3 md:p-4 xl:hidden">
               {recentSubmissions.map((row) => (
-                <div key={row.id} className="p-3.5 sm:p-4 space-y-2.5 text-xs">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap font-mono-tabular font-semibold text-slate-900">
-                        <span>{row.claim_code}</span>
-                        {row.is_demo === 1 && <DemoDataTag />}
+                <div
+                  key={row.id}
+                  className="p-3.5 sm:p-4 space-y-2.5 text-xs md:border md:border-slate-200 md:rounded-xl md:bg-slate-50/40 min-w-0 flex flex-col justify-between"
+                >
+                  <div className="space-y-2.5">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap font-mono-tabular font-semibold text-slate-900">
+                          <span>{row.claim_code}</span>
+                          {row.is_demo === 1 && <DemoDataTag />}
+                        </div>
+                        <div className="font-semibold text-sm text-slate-900 mt-0.5 truncate">
+                          {row.product_name}
+                        </div>
+                        <div className="text-slate-500 truncate">
+                          {row.customer_name} · {formatShortDate(row.created_at)}
+                        </div>
                       </div>
-                      <div className="font-semibold text-sm text-slate-900 mt-0.5 truncate">
-                        {row.product_name}
-                      </div>
-                      <div className="text-slate-500 truncate">
-                        {row.customer_name} · {formatShortDate(row.created_at)}
-                      </div>
+                      <span className="font-mono-tabular font-bold text-slate-900 shrink-0">
+                        {formatCurrency(row.claim_amount)}
+                      </span>
                     </div>
-                    <span className="font-mono-tabular font-bold text-slate-900 shrink-0">
-                      {formatCurrency(row.claim_amount)}
-                    </span>
-                  </div>
 
-                  <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                    <ClaimStatusLabel status={row.status} />
-                    <AIAssessmentLabel
-                      assessment={row.overall_ai_assessment}
-                      isSimulated={row.is_demo === 1}
-                      pending={row.status === 'AI Verification Pending'}
-                    />
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <ClaimStatusLabel status={row.status} />
+                      <AIAssessmentLabel
+                        assessment={row.overall_ai_assessment}
+                        isSimulated={row.is_demo === 1}
+                        pending={row.status === 'AI Verification Pending'}
+                      />
+                    </div>
                   </div>
 
                   <div className="flex items-center justify-between gap-2 pt-2 border-t border-slate-200">
@@ -312,7 +317,7 @@ export function AdminDashboardView({
             </div>
 
             {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden xl:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="tl-table-head text-[11px] font-semibold uppercase tracking-wider text-slate-600">

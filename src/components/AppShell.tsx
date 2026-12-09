@@ -24,6 +24,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { ModalPortal } from './ModalPortal';
 import type { DemoStatusResponse, User } from '../types';
 
 export type AdminTab =
@@ -89,12 +90,22 @@ export function AppShell({
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setMobileOpen(false);
     };
+    const mql = window.matchMedia('(min-width: 1024px)');
+    const onViewportChange = (e: MediaQueryListEvent) => {
+      if (e.matches) setMobileOpen(false);
+    };
+    if (mql.matches) {
+      setMobileOpen(false);
+      return;
+    }
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     window.addEventListener('keydown', onKeyDown);
+    mql.addEventListener('change', onViewportChange);
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKeyDown);
+      mql.removeEventListener('change', onViewportChange);
     };
   }, [mobileOpen]);
 
@@ -283,19 +294,21 @@ export function AppShell({
 
       {/* Mobile slide-over drawer */}
       {mobileOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
-          <div
-            className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
-            onClick={() => setMobileOpen(false)}
-          />
-          <div className="relative w-[280px] max-w-[85vw] h-full z-10 shadow-2xl">
-            {sidebarContent}
+        <ModalPortal>
+          <div className="fixed inset-0 z-50 lg:hidden flex" role="dialog" aria-modal="true" aria-label="Navigation menu">
+            <div
+              className="fixed inset-0 bg-slate-900/45 backdrop-blur-xs"
+              onClick={() => setMobileOpen(false)}
+            />
+            <div className="relative w-[280px] max-w-[85vw] h-full z-10 shadow-2xl">
+              {sidebarContent}
+            </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
 
       {/* Main viewport */}
-      <div className="relative z-10 flex-1 min-w-0 flex flex-col">
+      <div className="flex-1 min-w-0 flex flex-col">
         <header className="h-14 lg:h-16 px-3 sm:px-6 lg:px-8 tl-glass-header sticky top-0 z-30 flex items-center justify-between gap-2 sm:gap-3">
           <div className="flex items-center gap-2 sm:gap-3 min-w-0">
             <button
@@ -503,7 +516,7 @@ export function AppShell({
           </div>
         )}
 
-        <main className="flex-1 px-3.5 py-4 sm:p-6 lg:p-8 tl-main-mobile-pad max-w-[1440px] w-full mx-auto min-w-0">
+        <main className="flex-1 px-3.5 py-4 sm:p-6 lg:p-6 xl:p-8 tl-main-mobile-pad max-w-[1440px] w-full mx-auto min-w-0">
           {children}
         </main>
       </div>

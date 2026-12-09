@@ -13,6 +13,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { apiGet, apiPost, authorizedUrl } from '../../api/client';
+import { ModalPortal } from '../../components/ModalPortal';
 import {
   AIAssessmentLabel,
   AdminTruthScanCard,
@@ -197,14 +198,17 @@ export function AdminClaimDetailModal({
   };
 
   return (
-    <div
-      className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4"
-      onClick={onClose}
-    >
+    <ModalPortal>
       <div
-        className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl w-full max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[92vh] flex flex-col overflow-hidden shadow-xl"
-        onClick={(e) => e.stopPropagation()}
+        className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 lg:p-6"
+        onClick={onClose}
       >
+        <div
+          role="dialog"
+          aria-modal="true"
+          className="bg-white sm:border sm:border-slate-200 rounded-none sm:rounded-2xl w-full max-w-6xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] flex flex-col overflow-hidden shadow-xl"
+          onClick={(e) => e.stopPropagation()}
+        >
         {/* Header */}
         <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-2 sm:gap-3 shrink-0">
           <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
@@ -276,12 +280,12 @@ export function AdminClaimDetailModal({
               )}
 
               {/* Key summary metadata */}
-              <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tl-surface-inset rounded-2xl p-3.5 sm:p-4 text-xs">
-                <div>
+              <div className="grid grid-cols-1 min-[360px]:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4 tl-surface-inset rounded-2xl p-3.5 sm:p-4 text-xs">
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Claim Status</span>
                   <ClaimStatusLabel status={data.claim.status} />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Image Verification</span>
                   <AIAssessmentLabel
                     assessment={data.claim.overall_ai_assessment}
@@ -289,29 +293,29 @@ export function AdminClaimDetailModal({
                     pending={data.claim.status === 'AI Verification Pending'}
                   />
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Requested Refund</span>
                   <span className="font-mono-tabular text-sm font-semibold text-slate-900">
                     {formatCurrency(data.claim.claim_amount)}
                   </span>
                 </div>
-                <div>
+                <div className="min-w-0">
                   <span className="text-slate-500 block mb-1.5">Refund State</span>
                   {data.refund ? (
-                    <div className="space-y-1">
+                    <div className="space-y-1 min-w-0">
                       <RefundStatusLabel
                         status={data.refund.refund_status}
                         claimStatus={data.claim.status}
                       />
                       {data.refund.notes && data.claim.status === 'Rejected' && (
-                        <p className="text-[11px] text-rose-700 leading-snug">
+                        <p className="text-[11px] text-rose-700 leading-snug break-words">
                           {data.refund.notes}
                         </p>
                       )}
                     </div>
                   ) : data.claim.status === 'Rejected' ? (
-                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border bg-slate-100 border-slate-200 text-slate-700 font-medium">
-                      Not Issued (Claim Rejected)
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border bg-slate-100 border-slate-200 text-slate-700 font-medium max-w-full">
+                      <span className="truncate">Not Issued (Claim Rejected)</span>
                     </span>
                   ) : (
                     <span className="text-slate-500">No refund record</span>
@@ -618,12 +622,14 @@ export function AdminClaimDetailModal({
           onClick={() => setZoomedImage(null)}
         >
           <div
-            className="w-full max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[92vh] bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl overflow-hidden shadow-2xl flex flex-col"
+            role="dialog"
+            aria-modal="true"
+            className="w-full max-w-4xl h-[100dvh] sm:h-auto sm:max-h-[92dvh] bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl overflow-hidden shadow-2xl flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-3.5 sm:px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-2 min-w-0 flex-wrap">
-                <span className="capitalize font-mono-tabular text-xs font-medium text-slate-800 truncate">
+              <div className="flex items-center gap-2 min-w-0 flex-1 flex-wrap">
+                <span className="capitalize font-mono-tabular text-xs font-medium text-slate-800 truncate max-w-full">
                   {zoomedImage.view_type} view · {zoomedImage.original_filename}
                 </span>
                 <AIAssessmentLabel
@@ -645,12 +651,13 @@ export function AdminClaimDetailModal({
                 src={authorizedUrl(`/api/images/${zoomedImage.id}/file`)}
                 alt={zoomedImage.original_filename}
                 referrerPolicy="no-referrer"
-                className="max-h-full sm:max-h-[75vh] max-w-full w-auto object-contain rounded-lg"
+                className="max-h-full sm:max-h-[75dvh] max-w-full w-auto object-contain rounded-lg"
               />
             </div>
           </div>
         </div>
       )}
     </div>
+    </ModalPortal>
   );
 }

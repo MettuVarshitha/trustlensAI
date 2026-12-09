@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AlertCircle, Eye, Search, Users, X } from 'lucide-react';
 import { apiGet } from '../../api/client';
+import { ModalPortal } from '../../components/ModalPortal';
 import {
   AIAssessmentLabel,
   ClaimStatusLabel,
@@ -135,8 +136,8 @@ export function AdminMembersView({
         />
       ) : (
         <>
-          {/* Mobile card list */}
-          <div className="grid grid-cols-1 gap-3 md:hidden">
+          {/* Mobile & Tablet card list */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:hidden">
             {members.map((m) => (
               <div key={m.id} className="tl-card rounded-2xl p-3.5 space-y-3 text-xs min-w-0">
                 <div className="flex items-start gap-3">
@@ -185,7 +186,7 @@ export function AdminMembersView({
           </div>
 
           {/* Desktop table */}
-          <div className="hidden md:block tl-card rounded-2xl overflow-hidden">
+          <div className="hidden xl:block tl-card rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
@@ -254,89 +255,93 @@ export function AdminMembersView({
       )}
 
       {selected && (
-        <div
-          className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4"
-          onClick={() => setSelected(null)}
-        >
+        <ModalPortal>
           <div
-            className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[88vh] flex flex-col overflow-hidden shadow-xl"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-0 sm:p-4 lg:p-6"
+            onClick={() => setSelected(null)}
           >
-            <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-xs font-semibold text-blue-700 shrink-0">
-                  {getInitials(selected.member.full_name)}
-                </div>
-                <div className="min-w-0">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="font-display font-semibold text-sm sm:text-base text-slate-900 truncate">
-                      {selected.member.full_name}
-                    </h3>
-                    {selected.member.is_demo === 1 && <DemoDataTag />}
+            <div
+              role="dialog"
+              aria-modal="true"
+              className="bg-white sm:border border-slate-200 rounded-none sm:rounded-2xl w-full max-w-3xl h-[100dvh] sm:h-auto sm:max-h-[88dvh] flex flex-col overflow-hidden shadow-xl"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-slate-200 bg-slate-50 flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-blue-50 border border-blue-200 flex items-center justify-center text-xs font-semibold text-blue-700 shrink-0">
+                    {getInitials(selected.member.full_name)}
                   </div>
-                  <p className="text-[11px] sm:text-xs text-slate-500 truncate">
-                    {selected.member.email} · Registered {formatShortDate(selected.member.created_at)}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setSelected(null)}
-                className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer shrink-0"
-                aria-label="Close member history"
-              >
-                <X className="w-5 h-5 sm:w-4 sm:h-4" />
-              </button>
-            </div>
-
-            <div className="p-3.5 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-4 tl-pb-safe">
-              {selected.claims.length === 0 ? (
-                <div className="tl-surface-inset rounded-xl p-6 text-center text-sm text-slate-500">
-                  This customer has not submitted any claims yet.
-                </div>
-              ) : (
-                <div className="divide-y divide-slate-200 tl-surface-inset rounded-2xl overflow-hidden">
-                  {selected.claims.map((c) => (
-                    <div
-                      key={c.id}
-                      className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-white transition-colors"
-                    >
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 font-mono-tabular font-semibold text-slate-900 flex-wrap">
-                          <span className="truncate">
-                            {c.claim_code} · {c.product_name}
-                          </span>
-                          {c.is_demo === 1 && <DemoDataTag />}
-                        </div>
-                        <div className="text-slate-500 mt-0.5 font-mono-tabular">
-                          {formatShortDate(c.created_at)} · {formatCurrency(c.claim_amount)}
-                        </div>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2">
-                        <AIAssessmentLabel
-                          assessment={c.overall_ai_assessment}
-                          isSimulated={c.is_demo === 1}
-                        />
-                        <ClaimStatusLabel status={c.status} />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setSelected(null);
-                            onInspectClaim(c.id);
-                          }}
-                          className="tl-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[40px] rounded-xl sm:rounded-lg text-xs font-medium cursor-pointer"
-                        >
-                          <Eye className="w-3.5 h-3.5 text-blue-600" />
-                          <span>Inspect</span>
-                        </button>
-                      </div>
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <h3 className="font-display font-semibold text-sm sm:text-base text-slate-900 truncate">
+                        {selected.member.full_name}
+                      </h3>
+                      {selected.member.is_demo === 1 && <DemoDataTag />}
                     </div>
-                  ))}
+                    <p className="text-[11px] sm:text-xs text-slate-500 truncate">
+                      {selected.member.email} · Registered {formatShortDate(selected.member.created_at)}
+                    </p>
+                  </div>
                 </div>
-              )}
+                <button
+                  type="button"
+                  onClick={() => setSelected(null)}
+                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-xl text-slate-500 hover:text-slate-900 hover:bg-slate-200/70 cursor-pointer shrink-0"
+                  aria-label="Close member history"
+                >
+                  <X className="w-5 h-5 sm:w-4 sm:h-4" />
+                </button>
+              </div>
+
+              <div className="p-3.5 sm:p-6 overflow-y-auto overscroll-contain flex-1 min-h-0 space-y-4 tl-pb-safe">
+                {selected.claims.length === 0 ? (
+                  <div className="tl-surface-inset rounded-xl p-6 text-center text-sm text-slate-500">
+                    This customer has not submitted any claims yet.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-slate-200 tl-surface-inset rounded-2xl overflow-hidden">
+                    {selected.claims.map((c) => (
+                      <div
+                        key={c.id}
+                        className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs hover:bg-white transition-colors"
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-2 font-mono-tabular font-semibold text-slate-900 flex-wrap">
+                            <span className="truncate">
+                              {c.claim_code} · {c.product_name}
+                            </span>
+                            {c.is_demo === 1 && <DemoDataTag />}
+                          </div>
+                          <div className="text-slate-500 mt-0.5 font-mono-tabular">
+                            {formatShortDate(c.created_at)} · {formatCurrency(c.claim_amount)}
+                          </div>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2">
+                          <AIAssessmentLabel
+                            assessment={c.overall_ai_assessment}
+                            isSimulated={c.is_demo === 1}
+                          />
+                          <ClaimStatusLabel status={c.status} />
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelected(null);
+                              onInspectClaim(c.id);
+                            }}
+                            className="tl-btn-secondary w-full sm:w-auto inline-flex items-center justify-center gap-1.5 px-3 py-2 min-h-[44px] sm:min-h-[40px] rounded-xl sm:rounded-lg text-xs font-medium cursor-pointer"
+                          >
+                            <Eye className="w-3.5 h-3.5 text-blue-600" />
+                            <span>Inspect</span>
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
           </div>
-        </div>
+        </ModalPortal>
       )}
     </div>
   );

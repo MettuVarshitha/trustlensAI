@@ -123,10 +123,10 @@ function CustomerClaimStatusBadge({ status }: { status: ClaimStatus }) {
 
   return (
     <span
-      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-medium whitespace-nowrap w-fit ${cfg.classes}`}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md border text-[11px] font-medium max-w-full w-fit ${cfg.classes}`}
     >
       <Icon className={`w-3 h-3 shrink-0 ${cfg.spin ? 'animate-spin' : ''}`} />
-      <span>{cfg.label}</span>
+      <span className="truncate">{cfg.label}</span>
     </span>
   );
 }
@@ -338,7 +338,7 @@ export function CustomerDashboardView({
             <div
               key={i}
               className={`h-24 sm:h-28 rounded-xl tl-card animate-pulse ${
-                i === 4 ? 'col-span-2 sm:col-span-1' : ''
+                i === 4 ? 'col-span-2 xl:col-span-1' : ''
               }`}
             />
           ))}
@@ -536,7 +536,7 @@ export function CustomerDashboardView({
             <div
               key={card.label}
               className={`tl-card rounded-xl p-3.5 sm:p-5 flex flex-col justify-between gap-2.5 sm:gap-3 min-w-0 ${
-                idx === statCards.length - 1 ? 'col-span-2 sm:col-span-1' : ''
+                idx === statCards.length - 1 ? 'col-span-2 xl:col-span-1' : ''
               }`}
             >
               <div className="flex items-center justify-between gap-2">
@@ -621,7 +621,7 @@ export function CustomerDashboardView({
                 <span className="w-2.5 h-2.5 rounded-xs bg-emerald-500 shrink-0" />
                 <span className="truncate">Accepted</span>
               </div>
-              <div className="font-mono-tabular font-semibold text-slate-900 pl-4 truncate">
+              <div className="font-mono-tabular font-semibold text-slate-900 sm:pl-4 truncate">
                 {stats.acceptedClaims}{' '}
                 <span className="text-[11px] font-normal text-slate-500">
                   ({pct(stats.acceptedClaims)}%)
@@ -633,7 +633,7 @@ export function CustomerDashboardView({
                 <span className="w-2.5 h-2.5 rounded-xs bg-blue-600 shrink-0" />
                 <span className="truncate">Pending</span>
               </div>
-              <div className="font-mono-tabular font-semibold text-slate-900 pl-4 truncate">
+              <div className="font-mono-tabular font-semibold text-slate-900 sm:pl-4 truncate">
                 {stats.pendingClaims}{' '}
                 <span className="text-[11px] font-normal text-slate-500">
                   ({pct(stats.pendingClaims)}%)
@@ -645,7 +645,7 @@ export function CustomerDashboardView({
                 <span className="w-2.5 h-2.5 rounded-xs bg-rose-500 shrink-0" />
                 <span className="truncate">Rejected</span>
               </div>
-              <div className="font-mono-tabular font-semibold text-slate-900 pl-4 truncate">
+              <div className="font-mono-tabular font-semibold text-slate-900 sm:pl-4 truncate">
                 {stats.rejectedClaims}{' '}
                 <span className="text-[11px] font-normal text-slate-500">
                   ({pct(stats.rejectedClaims)}%)
@@ -716,10 +716,13 @@ export function CustomerDashboardView({
           </div>
         ) : (
           <>
-            {/* Mobile card list */}
-            <div className="divide-y divide-slate-200 md:hidden">
+            {/* Mobile & Tablet card list */}
+            <div className="divide-y divide-slate-200 md:divide-y-0 md:grid md:grid-cols-2 md:gap-3 md:p-4 xl:hidden">
               {recentClaims.map((claim) => (
-                <div key={claim.id} className="p-4 space-y-3">
+                <div
+                  key={claim.id}
+                  className="p-4 space-y-3 md:border md:border-slate-200 md:rounded-xl md:bg-slate-50/40 min-w-0"
+                >
                   <div className="flex items-start gap-3">
                     <ProductThumb
                       imageId={claimThumbMap[claim.id]}
@@ -734,7 +737,7 @@ export function CustomerDashboardView({
                       <div className="font-medium text-sm text-slate-900 truncate mt-0.5">
                         {claim.product_name}
                       </div>
-                      <div className="text-xs text-slate-500">
+                      <div className="text-xs text-slate-500 truncate">
                         {claim.product_category} · {formatINR(claim.claim_amount)} ·{' '}
                         {formatShortDate(claim.created_at)}
                       </div>
@@ -761,7 +764,7 @@ export function CustomerDashboardView({
             </div>
 
             {/* Desktop table */}
-            <div className="hidden md:block overflow-x-auto">
+            <div className="hidden xl:block overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="tl-table-head text-[11px] font-semibold uppercase tracking-wider text-slate-600">
@@ -1067,7 +1070,7 @@ export function CustomerDashboardView({
                     onClick={() =>
                       n.claim_id ? onInspectClaim(n.claim_id) : onNavigate('notifications')
                     }
-                    className={`w-full text-left px-5 py-3.5 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer ${
+                    className={`w-full text-left px-4 sm:px-5 py-3.5 hover:bg-slate-50 transition-colors flex items-start gap-3 cursor-pointer ${
                       n.is_read === 0 ? 'bg-blue-50/40' : ''
                     }`}
                   >

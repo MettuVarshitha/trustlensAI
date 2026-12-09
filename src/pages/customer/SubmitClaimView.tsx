@@ -470,10 +470,10 @@ export function SubmitClaimView({
 
   return (
     <div className="max-w-4xl mx-auto space-y-4 sm:space-y-6">
-      {/* Step progress header — compact progress bar on mobile, 4-card stepper on sm+ */}
+      {/* Step progress header — compact progress bar below md, 4-card stepper on md+ */}
       <div className="tl-card rounded-2xl p-3.5 sm:p-5">
         {/* Mobile compact stepper */}
-        <div className="sm:hidden space-y-2.5">
+        <div className="md:hidden space-y-2.5">
           <div className="flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <span className="w-7 h-7 rounded-lg bg-blue-600 text-white text-xs font-mono-tabular font-semibold flex items-center justify-center shrink-0">
@@ -508,15 +508,15 @@ export function SubmitClaimView({
           </div>
         </div>
 
-        {/* Tablet/Desktop 4-step header (preserved) */}
-        <div className="hidden sm:grid sm:grid-cols-4 gap-3">
+        {/* Tablet/Desktop 4-step header */}
+        <div className="hidden md:grid md:grid-cols-4 gap-2.5 lg:gap-3">
           {steps.map((s) => {
             const completed = step > s.num;
             const current = step === s.num;
             return (
               <div
                 key={s.num}
-                className={`flex items-center gap-3 p-3 rounded-xl border transition-colors ${
+                className={`flex items-center gap-2.5 lg:gap-3 p-2.5 lg:p-3 rounded-xl border transition-colors min-w-0 ${
                   current
                     ? 'border-blue-300 bg-blue-50 text-blue-950'
                     : completed
@@ -723,7 +723,7 @@ export function SubmitClaimView({
                     onDragOver={(e) => handleDragOver(e, slot.view)}
                     onDragLeave={(e) => handleDragLeave(e, slot.view)}
                     onDrop={(e) => handleDrop(e, slot.view)}
-                    className={`rounded-2xl border p-4 flex flex-col gap-3 transition-colors ${
+                    className={`rounded-2xl border p-3.5 sm:p-4 flex flex-col gap-3 transition-colors min-w-0 ${
                       isDragging
                         ? 'border-blue-500 bg-blue-50/70'
                         : slot.file
@@ -852,33 +852,33 @@ export function SubmitClaimView({
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs tl-surface-inset rounded-2xl p-5">
-              <div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs tl-surface-inset rounded-2xl p-4 sm:p-5">
+              <div className="min-w-0">
                 <span className="text-slate-500 block mb-0.5">Product</span>
-                <span className="text-slate-900 font-semibold text-sm">{productName}</span>
+                <span className="text-slate-900 font-semibold text-sm break-words">{productName}</span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-slate-500 block mb-0.5">Category & Amount</span>
-                <span className="text-slate-900 font-medium text-sm">
+                <span className="text-slate-900 font-medium text-sm break-words">
                   {productCategory} ·{' '}
                   <span className="font-mono-tabular text-blue-700 font-semibold">
                     ${Number(claimAmount).toFixed(2)}
                   </span>
                 </span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-slate-500 block mb-0.5">Return Reason</span>
-                <span className="text-slate-900 font-medium">{returnReason}</span>
+                <span className="text-slate-900 font-medium break-words">{returnReason}</span>
               </div>
-              <div>
+              <div className="min-w-0">
                 <span className="text-slate-500 block mb-0.5">Purchase Date</span>
                 <span className="text-slate-900 font-mono-tabular">
                   {purchaseDate || 'Not provided'}
                 </span>
               </div>
-              <div className="sm:col-span-2 pt-2 border-t border-slate-200">
+              <div className="sm:col-span-2 pt-2 border-t border-slate-200 min-w-0">
                 <span className="text-slate-500 block mb-1">Damage Description</span>
-                <p className="text-slate-700 leading-relaxed">{damageDescription}</p>
+                <p className="text-slate-700 leading-relaxed break-words">{damageDescription}</p>
               </div>
             </div>
 

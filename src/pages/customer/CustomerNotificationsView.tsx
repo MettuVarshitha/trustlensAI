@@ -110,21 +110,21 @@ export function CustomerNotificationsView({
                 </div>
                 <div className="space-y-1 min-w-0">
                   <div className="flex flex-wrap items-center gap-2 text-sm font-semibold text-slate-900">
-                    <span>{n.title}</span>
+                    <span className="break-words">{n.title}</span>
                     {n.is_read === 0 && (
                       <span className="text-[10px] font-mono-tabular font-semibold px-1.5 py-0.5 rounded bg-blue-50 border border-blue-200 text-blue-700">
                         UNREAD
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-slate-600 leading-relaxed">{n.message}</p>
+                  <p className="text-xs text-slate-600 leading-relaxed break-words">{n.message}</p>
                   <div className="text-[11px] font-mono-tabular text-slate-400 pt-0.5">
                     {formatDateTime(n.created_at)}
                   </div>
                 </div>
               </div>
 
-              <div className="flex items-center gap-2 shrink-0 pt-1 sm:pt-0">
+              <div className="flex flex-wrap items-center gap-2 shrink-0 pt-1 sm:pt-0">
                 {n.claim_id && (
                   <button
                     type="button"

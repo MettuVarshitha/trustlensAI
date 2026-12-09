@@ -126,9 +126,9 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (user: User) =>
   const showDevDemoSection = Boolean(import.meta.env.DEV && demoAccess?.isDevelopment);
 
   return (
-    <div className="min-h-screen text-[#0F172A] grid grid-cols-1 lg:grid-cols-12 relative overflow-x-clip bg-[#F8FAFC]">
+    <div className="min-h-[100dvh] text-[#0F172A] grid grid-cols-1 lg:grid-cols-12 relative overflow-x-clip bg-[#F8FAFC]">
       {/* Left overview column on desktop; placed below auth form on mobile for instant sign-in */}
-      <div className="order-2 lg:order-1 lg:col-span-6 xl:col-span-7 relative bg-white border-t lg:border-t-0 lg:border-r border-slate-200 px-4 py-6 sm:p-10 lg:p-14 flex flex-col justify-between gap-6 sm:gap-8 lg:gap-10 tl-forensic-grid">
+      <div className="order-2 lg:order-1 lg:col-span-6 xl:col-span-7 relative bg-white border-t lg:border-t-0 lg:border-r border-slate-200 px-4 py-6 sm:p-10 lg:p-10 xl:p-14 flex flex-col justify-between gap-6 sm:gap-8 lg:gap-10 tl-forensic-grid">
         <div>
           <div className="hidden lg:flex items-center gap-3">
             <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm">
@@ -178,7 +178,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (user: User) =>
         </div>
 
         {/* Pillars */}
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 sm:gap-5 pt-5 sm:pt-6 border-t border-slate-200">
+        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-1 xl:grid-cols-3 gap-4 sm:gap-5 pt-5 sm:pt-6 border-t border-slate-200">
           <div>
             <div className="flex items-center gap-2 text-xs font-semibold text-slate-900 mb-1">
               <Layers className="w-4 h-4 text-blue-600 shrink-0" />
@@ -210,7 +210,7 @@ export function AuthPage({ onAuthenticated }: { onAuthenticated: (user: User) =>
       </div>
 
       {/* Right authentication column — shown FIRST on mobile */}
-      <div className="order-1 lg:order-2 lg:col-span-6 xl:col-span-5 px-3.5 py-5 sm:p-8 lg:p-12 flex flex-col items-center justify-center">
+      <div className="order-1 lg:order-2 lg:col-span-6 xl:col-span-5 px-3.5 py-5 sm:p-8 lg:p-10 xl:p-12 flex flex-col items-center justify-center">
         {/* Compact mobile brand header */}
         <div className="lg:hidden w-full max-w-md flex items-center gap-3 mb-4 px-1">
           <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center text-white shadow-sm shrink-0">

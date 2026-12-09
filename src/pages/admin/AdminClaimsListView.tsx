@@ -96,8 +96,8 @@ export function AdminClaimsListView({
         <EmptyState icon={meta.icon} title={meta.emptyTitle} description={meta.emptyDesc} />
       ) : (
         <>
-          {/* Mobile card list */}
-          <div className="grid grid-cols-1 gap-3 md:hidden">
+          {/* Mobile & Tablet card list */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 xl:hidden">
             {claims.map((c) => {
               const highlight =
                 bucket === 'pending' &&
@@ -141,7 +141,7 @@ export function AdminClaimsListView({
                   </div>
 
                   {bucket === 'rejected' && c.latest_reason && (
-                    <p className="text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2">
+                    <p className="text-rose-700 bg-rose-50 border border-rose-200 rounded-lg p-2 break-words">
                       Reason: {c.latest_reason}
                     </p>
                   )}
@@ -160,7 +160,7 @@ export function AdminClaimsListView({
           </div>
 
           {/* Desktop table */}
-          <div className="hidden md:block tl-card rounded-2xl overflow-hidden">
+          <div className="hidden xl:block tl-card rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-left border-collapse">
                 <thead>

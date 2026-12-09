@@ -87,10 +87,36 @@ export function sanitizeApiBaseUrl(rawValue: string): string {
   }
 }
 
-const RESOLVED_API_BASE_URL = sanitizeApiBaseUrl(RAW_API_BASE_URL);
+export function isLocalOrPreviewHost(hostname?: string): boolean {
+  const rawHost =
+    hostname !== undefined
+      ? hostname
+      : typeof window !== 'undefined'
+      ? window.location.hostname
+      : '';
+  const normalized = rawHost.trim().toLowerCase();
+  if (!normalized) return false;
+  return (
+    normalized === 'localhost' ||
+    normalized === '127.0.0.1' ||
+    normalized.endsWith('.run.app')
+  );
+}
+
+export function resolveApiBaseUrl(
+  rawApiBaseUrl = RAW_API_BASE_URL,
+  hostname?: string
+): string {
+  if (isLocalOrPreviewHost(hostname)) {
+    return '';
+  }
+  return sanitizeApiBaseUrl(rawApiBaseUrl);
+}
+
+const RESOLVED_API_BASE_URL = resolveApiBaseUrl();
 
 if (import.meta.env?.DEV) {
-  if (RAW_API_BASE_URL && !RESOLVED_API_BASE_URL) {
+  if (!isLocalOrPreviewHost() && RAW_API_BASE_URL && !RESOLVED_API_BASE_URL) {
     console.warn(
       '[TrustLens AI] VITE_API_BASE_URL could not be parsed as a valid http(s) URL; falling back to same-origin /api paths.'
     );
